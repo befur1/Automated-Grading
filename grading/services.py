@@ -4,7 +4,8 @@ from django.core import signing
 from django.db import transaction
 from django.utils import timezone
 
-from .models import Enrollment, Exam, Question, QuestionResult, Submission, normalize_name
+from .forms import NEW_UNIT
+from .models import Enrollment, Exam, Question, QuestionResult, Submission, Unit, normalize_name, normalize_unit
 
 TOKEN_SALT = "grading.submission"
 TOKEN_AGE_SECONDS = 24 * 3600
@@ -21,31 +22,57 @@ class SubmissionError(Exception):
 @transaction.atomic
 def save_review(exam_id, form, *, publish):
     exam = Exam.objects.select_related("classroom").select_for_update(of=("self",)).get(pk=exam_id)
-    if exam.status != Exam.Status.DRAFT or exam.review_version != form.cleaned_data["version"]:
+    data = form.cleaned_data
+    if exam.status != Exam.Status.DRAFT or exam.review_version != data["version"]:
         raise ReviewConflict
-    unit_ids = {
-        int(form.cleaned_data[f"unit_{number}"])
-        for number in form.numbers if form.cleaned_data[f"unit_{number}"]
-    }
+    selected = {number: data[f"unit_{number}"] for number in form.numbers}
+    unit_ids = {int(value) for value in selected.values() if value and value != NEW_UNIT}
     current_unit_ids = set(
         exam.classroom.grade.unit_set.filter(pk__in=unit_ids).values_list("pk", flat=True)
     )
     if unit_ids != current_unit_ids:
         raise ReviewConflict
-    questions = {question.number: question for question in exam.questions.all()}
-    for number in form.numbers:
+
+    new_names = {}
+    for number, value in selected.items():
+        if value == NEW_UNIT:
+            name = data[f"new_unit_{number}"]
+            new_names.setdefault(normalize_unit(name), name)
+    registered_ids = {}
+    for normalized_name, name in sorted(new_names.items()):
+        unit, _ = Unit.objects.get_or_create(
+            grade_id=exam.classroom.grade_id, normalized_name=normalized_name, defaults={"name": name},
+        )
+        registered_ids[normalized_name] = unit.pk
+
+    count = data["question_count"] or exam.question_count
+    questions = {
+        question.number: question for question in exam.questions.filter(number__lte=count)
+    }
+    for number, unit_id in selected.items():
         question = questions[number]
-        question.answer = form.cleaned_data[f"answer_{number}"]
-        unit_id = form.cleaned_data[f"unit_{number}"]
+        question.answer = data[f"answer_{number}"]
+        if unit_id == NEW_UNIT:
+            unit_id = registered_ids[normalize_unit(data[f"new_unit_{number}"])]
         question.unit_id = int(unit_id) if unit_id else None
     Question.objects.bulk_update(questions.values(), ["answer", "unit"])
+
+    if count < exam.question_count:
+        exam.questions.filter(number__gt=count).delete()
+    elif count > exam.question_count:
+        Question.objects.bulk_create([
+            Question(exam=exam, number=number)
+            for number in range(exam.question_count + 1, count + 1)
+        ])
+    exam.question_count = count
     exam.review_version += 1
-    fields = ["review_version"]
+    fields = ["question_count", "review_version"]
     if publish:
         exam.status = Exam.Status.OPEN
         exam.opened_at = timezone.now()
         fields += ["status", "opened_at"]
     exam.save(update_fields=fields)
+    return count
 
 
 def make_submission_token(exam):

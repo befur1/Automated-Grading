@@ -2,18 +2,23 @@ import base64
 import json
 import logging
 import re
+import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 
-from .forms import parse_choices
-from .models import normalize_unit
+from .forms import NEW_UNIT, parse_choices
+from .models import UNIT_NAME_MAX_LENGTH, clean_unit_name, normalize_unit
 
 logger = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 8 * 1024 * 1024
+MAX_TEXT_LENGTH = 32000
+QUESTION_HEADERS = {"번호", "문항", "문항번호", "문제번호"}
+VALUE_HEADERS = {"units": {"단원", "단원명"}, "answers": {"답", "정답", "정답번호"}}
+QUESTION_NUMBER = re.compile(r"([0-9]{1,6})\s*(?:번|[.):])?")
 DOCUMENT_TYPES = {
     b"%PDF-": "application/pdf",
     b"\x89PNG\r\n\x1a\n": "image/png",
@@ -57,7 +62,7 @@ class ExtractionError(Exception):
 
 def extract_rows(upload, kind, question_count):
     if not upload:
-        raise ExtractionError("PDF, JPG 또는 PNG 파일을 선택하세요.")
+        raise ExtractionError("표를 복사하거나 캡처한 뒤 붙여넣어 주세요.")
     if upload.size > MAX_FILE_BYTES:
         raise ExtractionError("파일은 8MB 이하로 올려 주세요.")
     contents = upload.read(MAX_FILE_BYTES + 1)
@@ -123,6 +128,49 @@ def extract_rows(upload, kind, question_count):
     return rows
 
 
+def parse_pasted_table(text, kind):
+    if len(text) > MAX_TEXT_LENGTH:
+        raise ExtractionError("문항이 들어 있는 표 부분만 복사해 주세요.")
+    rows = []
+    columns = []
+    for line in unicodedata.normalize("NFKC", text).splitlines():
+        if not line.strip():
+            continue
+        cells = [cell.strip() for cell in line.split("\t")]
+        headings = ["".join(cell.split()) for cell in cells]
+        number_columns = [i for i, heading in enumerate(headings) if heading in QUESTION_HEADERS]
+        value_columns = [i for i, heading in enumerate(headings) if heading in VALUE_HEADERS[kind]]
+        if number_columns and len(number_columns) == len(value_columns):
+            columns = list(zip(number_columns, value_columns, strict=True))
+            continue
+        if columns:
+            pairs = [
+                (cells[number], cells[value] if value < len(cells) else "")
+                for number, value in columns if number < len(cells) and cells[number]
+            ]
+        elif len(cells) > 1:
+            if kind == "units" and len(cells) != 2:
+                pairs = []
+            else:
+                pairs = list(zip(cells[::2], cells[1::2]))
+                if len(cells) % 2:
+                    pairs.append((cells[-1], ""))
+        else:
+            match = re.fullmatch(r"([0-9]{1,6}(?:\s*번|[.):])?)[ \t]+(.+)", cells[0])
+            pairs = [match.groups()] if match else []
+        if not pairs:
+            rows.append({"number": None, "value": None})
+        for number, value in pairs:
+            match = QUESTION_NUMBER.fullmatch(number)
+            if kind == "answers":
+                value = re.sub(r"[ ,/]+", "", value)
+            rows.append({"number": int(match[1]) if match else None, "value": value})
+
+    if not any(row["number"] is not None for row in rows):
+        raise ExtractionError("문항 번호와 단원명 또는 정답이 있는 표를 붙여넣어 주세요.")
+    return rows
+
+
 def prepare_review(rows, kind, question_count, units):
     warnings = []
     numbered = {}
@@ -159,5 +207,9 @@ def prepare_review(rows, kind, question_count, units):
             if unit_id:
                 review.append({"number": number, "value": unit_id})
             else:
-                warnings.append(f"{number}번 단원 ‘{value[:120]}’을 목록에서 찾을 수 없습니다.")
+                name = clean_unit_name(value)
+                if name and len(name) <= UNIT_NAME_MAX_LENGTH:
+                    review.append({"number": number, "value": NEW_UNIT, "new_unit": name})
+                else:
+                    warnings.append(f"{number}번 단원명을 확인해 주세요.")
     return review, list(dict.fromkeys(warnings))

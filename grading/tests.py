@@ -134,8 +134,11 @@ class GradingWorkflowTests(TestCase):
                 {"number": 2, "value": "새 단원"},
             ])
             response = self.staff.post(unit_url, {"document": unit_file})
-        self.assertEqual(response.json()["rows"], [{"number": 1, "value": str(self.units[0].pk)}])
-        self.assertIn("새 단원", " ".join(response.json()["warnings"]))
+        self.assertEqual(response.json()["rows"], [
+            {"number": 1, "value": str(self.units[0].pk)},
+            {"number": 2, "value": "new", "new_unit": "새 단원"},
+        ])
+        self.assertFalse(Unit.objects.filter(grade=self.classroom.grade, name="새 단원").exists())
 
         partial = {"version": 0, "action": "publish", "answer_1": "3", "unit_1": self.units[0].pk}
         response = self.staff.post(review, partial)
@@ -147,6 +150,89 @@ class GradingWorkflowTests(TestCase):
         self.assertEqual(self.staff.post(review, partial).status_code, 409)
         exam.refresh_from_db()
         self.publish(exam, ["3", "13", "2", "1"])
+
+    @override_settings(GEMINI_API_KEY="")
+    def test_pasted_text_tables_can_open_an_exam_without_gemini(self):
+        exam = self.create_draft(3)
+        review = reverse("review-exam", args=[exam.pk])
+        page = self.staff.get(review)
+        self.assertContains(page, 'name="table_text"', count=2)
+        self.assertNotContains(page, 'type="file"')
+
+        unit_url = reverse("extract-document", args=[exam.pk, "units"])
+        units = self.staff.post(unit_url, {"table_text": (
+            "\t번호\t난이도\t유형\t단원명\n"
+            "\t1\t하\t객\t1. 생태계 평형\n"
+            "\t2\t중\t객\t2. 에너지 전환\n"
+            "\t3\t중\t객\t1. 생태계 평형\n"
+        )})
+        answer_url = reverse("extract-document", args=[exam.pk, "answers"])
+        answers = self.staff.post(answer_url, {"table_text": "1\t③\t2\t③,①\n3번 ⑤"})
+        self.assertEqual(units.json(), {"rows": [
+            {"number": 1, "value": str(self.units[0].pk)},
+            {"number": 2, "value": str(self.units[1].pk)},
+            {"number": 3, "value": str(self.units[0].pk)},
+        ], "warnings": []})
+        self.assertEqual(answers.json(), {"rows": [
+            {"number": 1, "value": "3"},
+            {"number": 2, "value": "13"},
+            {"number": 3, "value": "5"},
+        ], "warnings": []})
+        rejected = self.staff.post(answer_url, {"table_text": "문항 번호가 없는 자료"})
+        self.assertEqual(rejected.status_code, 422)
+
+        payload = {"version": 0, "action": "publish"}
+        for prefix, response in [("unit", units), ("answer", answers)]:
+            for row in response.json()["rows"]:
+                payload[f"{prefix}_{row['number']}"] = row["value"]
+        self.assertRedirects(self.staff.post(review, payload), reverse("exam-results", args=[exam.pk]))
+        self.assertContains(self.submit(exam, self.students[0], ["3", "31", "1"]), "오답 1개")
+
+    def test_draft_resize_preserves_review_and_registers_each_new_unit_once(self):
+        exam = self.create_draft(3)
+        review = reverse("review-exam", args=[exam.pk])
+        units_url = reverse("extract-document", args=[exam.pk, "units"])
+        grade = self.classroom.grade
+        other_grade = Grade.objects.create(name="중2")
+        Unit.objects.create(grade=other_grade, name="에너지 보존")
+        extraction = self.staff.post(units_url, {"table_text": (
+            "1\t2. 에너지 보존\n2\t에너지보존\n3\t아직 저장하지 않을 단원"
+        )})
+        rows = extraction.json()["rows"]
+        self.assertEqual([row["value"] for row in rows], ["new", "new", "new"])
+        self.assertFalse(Unit.objects.filter(grade=grade, normalized_name="에너지보존").exists())
+
+        resize = {"version": 0, "action": "resize", "question_count": 2,
+                  "answer_1": "3", "answer_2": "13", "answer_3": "9"}
+        for row in rows:
+            resize[f"unit_{row['number']}"] = row["value"]
+            resize[f"new_unit_{row['number']}"] = row["new_unit"]
+        self.assertRedirects(self.staff.post(review, resize), review)
+        exam.refresh_from_db()
+        unit = Unit.objects.get(grade=grade, normalized_name="에너지보존")
+        self.assertEqual(unit.name, "에너지 보존")
+        self.assertFalse(Unit.objects.filter(name="아직 저장하지 않을 단원").exists())
+        self.assertEqual(exam.question_count, 2)
+        self.assertEqual(list(exam.questions.values_list("number", "answer", "unit_id")), [
+            (1, "3", unit.pk), (2, "13", unit.pk),
+        ])
+
+        grow = {"version": exam.review_version, "action": "resize", "question_count": 4}
+        self.assertRedirects(self.staff.post(review, grow), review)
+        self.assertEqual(self.staff.post(review, grow).status_code, 409)
+        exam.refresh_from_db()
+        self.assertEqual(exam.question_count, 4)
+        self.assertEqual(list(exam.questions.values_list("number", "answer", "unit_id")), [
+            (1, "3", unit.pk), (2, "13", unit.pk), (3, "", None), (4, "", None),
+        ])
+
+        self.publish(exam, ["3", "13", "1", "4"], [unit] * 4)
+        self.assertContains(self.submit(exam, self.students[0], ["3", "31", "1", "4"]), "오답 0개")
+        self.assertRedirects(
+            self.staff.post(review, {"version": exam.review_version, "action": "resize", "question_count": 3}),
+            reverse("exam-results", args=[exam.pk]),
+        )
+        self.assertEqual(Exam.objects.get(pk=exam.pk).question_count, 4)
 
     def test_public_grading_is_idempotent_and_close_preserves_results(self):
         exam = self.publish(self.create_draft(6), ["1", "13", "5", "2", "4", "1"])

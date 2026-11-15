@@ -7,21 +7,34 @@
 <div class="imports">
   {% url 'extract-document' exam.pk 'units' as units_url %}
   {% url 'extract-document' exam.pk 'answers' as answers_url %}
-  {% include 'grading/upload.html' with title='단원표' import_url=units_url prefix='unit' csrf_token=csrf_token only %}
-  {% include 'grading/upload.html' with title='정답표' import_url=answers_url prefix='answer' csrf_token=csrf_token only %}
+  {% include 'grading/paste_table.html' with title='단원표' import_url=units_url prefix='unit' csrf_token=csrf_token only %}
+  {% include 'grading/paste_table.html' with title='정답표' import_url=answers_url prefix='answer' csrf_token=csrf_token only %}
 </div>
 <section class="panel review-panel">
   <h2>문항 검수</h2>
   <p class="muted">원본과 대조해 정답과 단원을 확인하세요. 복수 정답은 13처럼 붙여서 입력합니다.</p>
-  <form method="post" class="stack" id="review-form">
+  <form method="post" class="stack" id="review-form" data-question-count="{{ exam.question_count }}">
     {% csrf_token %}
     {{ form.version }}{{ form.version.errors }}{{ form.non_field_errors }}
+    <div class="stack review-count">
+      <div class="actions">
+        {{ form.question_count.label_tag }}{{ form.question_count }}
+        <button class="button secondary" type="submit" name="action" value="resize">문항 수 적용</button>
+      </div>
+      {{ form.question_count.errors }}
+      <p class="muted">문항 수를 적용하면 현재 검수 내용도 초안에 저장됩니다.</p>
+    </div>
     <div class="review-grid review-labels" aria-hidden="true"><span>번호</span><span>정답</span><span>단원</span></div>
-    {% for number, answer, unit in form.rows %}
+    {% for number, answer, unit, new_unit in form.rows %}
     <div class="review-grid">
       <span class="question-number">{{ number }}</span>
       <div><label class="sr-only" for="{{ answer.id_for_label }}">{{ answer.label }}</label>{{ answer }}{{ answer.errors }}</div>
-      <div><label class="sr-only" for="{{ unit.id_for_label }}">{{ unit.label }}</label>{{ unit }}{{ unit.errors }}</div>
+      <div data-review-unit>
+        <label class="sr-only" for="{{ unit.id_for_label }}">{{ unit.label }}</label>{{ unit }}{{ unit.errors }}
+        <div class="new-unit-field" data-new-unit {% if unit.value != 'new' %}hidden{% endif %}>
+          <label class="sr-only" for="{{ new_unit.id_for_label }}">{{ new_unit.label }}</label>{{ new_unit }}{{ new_unit.errors }}
+        </div>
+      </div>
     </div>
     {% endfor %}
     <div class="actions">

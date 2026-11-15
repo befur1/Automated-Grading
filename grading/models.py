@@ -7,15 +7,20 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 MAX_QUESTIONS = 200
+UNIT_NAME_MAX_LENGTH = 120
 
 
 def normalize_name(value):
     return " ".join(unicodedata.normalize("NFKC", value).split()).casefold()
 
 
+def clean_unit_name(value):
+    text = " ".join(unicodedata.normalize("NFKC", value).split())
+    return re.sub(r"^\d+\s*[.)]\s*", "", text)
+
+
 def normalize_unit(value):
-    text = normalize_name(value)
-    return re.sub(r"^\d+\s*[.)]\s*", "", text).replace(" ", "")
+    return clean_unit_name(value).casefold().replace(" ", "")
 
 
 class Grade(models.Model):
@@ -95,7 +100,7 @@ class Enrollment(models.Model):
 
 class Unit(models.Model):
     grade = models.ForeignKey(Grade, models.PROTECT, verbose_name="학년")
-    name = models.CharField("단원명", max_length=120)
+    name = models.CharField("단원명", max_length=UNIT_NAME_MAX_LENGTH)
     normalized_name = models.CharField(max_length=300, editable=False)
 
     class Meta:

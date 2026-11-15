@@ -1,0 +1,16 @@
+<section class="panel">
+  <h2><label for="paste-{{ prefix }}">{{ title }}</label></h2>
+  <form class="stack" data-extraction-form data-prefix="{{ prefix }}" action="{{ import_url }}" method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <textarea id="paste-{{ prefix }}" name="table_text" rows="4" spellcheck="false" placeholder="복사한 표나 캡처 이미지를 여기에 붙여넣으세요"></textarea>
+    <a data-preview class="paste-preview" hidden target="_blank" rel="noopener noreferrer" aria-label="{{ title }} 이미지 원본 보기">
+      <img alt="붙여넣은 {{ title }} 미리보기">
+    </a>
+    <div class="actions">
+      <button class="button secondary" type="submit">표 읽기</button>
+      <button class="button secondary" type="button" data-clear-paste hidden>지우기</button>
+    </div>
+    <p data-import-status role="status" class="import-status" hidden></p>
+    <ul data-import-warnings class="warnings" hidden></ul>
+  </form>
+</section>

@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from .extraction import ExtractionError, PROMPTS, extract_rows, prepare_review
+from .extraction import ExtractionError, PROMPTS, extract_rows, parse_pasted_table, prepare_review
 from .forms import ExamForm, ReviewForm, SubmissionForm
 from .models import Enrollment, Exam, Question, QuestionResult, Student, Submission
 from .services import (
@@ -81,12 +81,12 @@ def review_exam(request, pk):
     if request.method == "POST":
         form = ReviewForm(exam, request.POST)
         action = request.POST.get("action")
-        if action not in {"save", "publish"}:
+        if action not in {"save", "publish", "resize"}:
             form.is_valid()
             form.add_error(None, "저장할 작업을 다시 선택해 주세요.")
         if form.is_valid():
             try:
-                save_review(exam.pk, form, publish=action == "publish")
+                count = save_review(exam.pk, form, publish=action == "publish")
             except ReviewConflict:
                 status = 409
                 form.add_error(
@@ -97,7 +97,10 @@ def review_exam(request, pk):
                 if action == "publish":
                     messages.success(request, "학생 답안 접수를 시작했습니다.")
                     return redirect("exam-results", pk=pk)
-                messages.success(request, "검수 표를 저장했습니다.")
+                if action == "resize":
+                    messages.success(request, f"문항 수 {count}개와 검수 내용을 저장했습니다.")
+                else:
+                    messages.success(request, "검수 표를 저장했습니다.")
                 return redirect("review-exam", pk=pk)
     else:
         form = ReviewForm(exam)
@@ -114,7 +117,12 @@ def extract_document(request, pk, kind):
     if exam.status != Exam.Status.DRAFT:
         return JsonResponse({"error": "이미 열린 시험입니다."}, status=409)
     try:
-        rows = extract_rows(request.FILES.get("document"), kind, exam.question_count)
+        document = request.FILES.get("document")
+        table_text = request.POST.get("table_text", "")
+        if document or not table_text.strip():
+            rows = extract_rows(document, kind, exam.question_count)
+        else:
+            rows = parse_pasted_table(table_text, kind)
     except ExtractionError as error:
         return JsonResponse({"error": str(error)}, status=422)
     units = exam.classroom.grade.unit_set.all() if kind == "units" else []
