@@ -2,10 +2,12 @@
 {% block title %}{{ exam.title }} 채점 결과 · 과학 채점{% endblock %}
 {% block page_class %}narrow{% endblock %}
 {% block content %}
-<h1>{{ exam.title }}</h1>
-<section class="panel">
-  <h2>채점 결과</h2>
+<header class="page-heading">
+  <div><h1>채점 결과</h1><p class="meta">{{ exam.title }}</p></div>
+</header>
+<section class="panel result-panel">
   <p class="result-summary"><strong>오답 {{ wrong_count }}개</strong><span> / 총 {{ exam.question_count }}문항</span></p>
+  <h2>문항별 정오</h2>
   <ol class="result-grid" aria-label="문항별 정오">
     {% for number, is_correct in results %}
     <li class="result-cell">

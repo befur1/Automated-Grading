@@ -1,34 +1,121 @@
 {% extends 'grading/base.html' %}
 {% block title %}시험 세션 · 과학 채점{% endblock %}
 {% block content %}
-<div class="page-heading">
-  <h1>시험 세션</h1>
-  <a class="button" href="{% url 'new-exam' %}">시험 만들기</a>
+<header class="page-heading">
+  <div>
+    <p class="meta">{{ today|date:'Y년 n월 j일' }}</p>
+    <h1>시험 세션</h1>
+  </div>
+</header>
+<div class="dashboard-layout">
+  <div class="section-stack">
+    <dl class="stats panel">
+      <div><dt>전체 시험</dt><dd>{{ exam_count }}<small>개</small></dd></div>
+      <div><dt>접수 중</dt><dd>{{ open_count }}<small>개</small></dd></div>
+      <div><dt>누적 답안</dt><dd>{{ submission_count }}<small>건</small></dd></div>
+    </dl>
+    <section class="panel activity-panel" aria-labelledby="activity-title">
+      <div class="panel-heading">
+        <div>
+          <h2 id="activity-title">제출 추이</h2>
+          <p class="muted">최근 7일</p>
+        </div>
+        <strong class="panel-total">{{ activity_count }}<small>건</small></strong>
+      </div>
+      <div class="activity-chart">
+        <div class="chart-gridlines" aria-hidden="true"></div>
+        {% if not activity_count %}<p class="chart-empty muted">최근 7일간 제출된 답안이 없습니다.</p>{% endif %}
+        <ol class="chart-columns" aria-label="최근 7일간 날짜별 제출 건수">
+          {% for point in activity %}
+          <li class="chart-column">
+            <span class="sr-only">{{ point.day|date:'n월 j일' }} 답안 {{ point.total }}건</span>
+            <div class="chart-track" aria-hidden="true" title="{{ point.day|date:'n월 j일' }} · {{ point.total }}건">
+              {% if point.total %}
+              <div class="chart-fill" style="--bar-height: {{ point.height }}%">
+                <span>{{ point.total }}</span>
+              </div>
+              {% endif %}
+            </div>
+            <span class="chart-label" aria-hidden="true">{{ point.day|date:'n/j' }}</span>
+          </li>
+          {% endfor %}
+        </ol>
+      </div>
+    </section>
+    <section class="panel list-panel" id="exam-list" aria-labelledby="exam-list-title">
+      <div class="panel-heading">
+        <h2 id="exam-list-title">시험 목록</h2>
+        {% if exam_count %}
+        <nav class="segmented" aria-label="시험 상태 필터">
+          {% for value, label in status_choices %}
+          <a href="{% if value %}?status={{ value }}{% else %}{% url 'dashboard' %}{% endif %}#exam-list"{% if selected_status == value %} aria-current="true"{% endif %}>{{ label }}</a>
+          {% endfor %}
+        </nav>
+        {% endif %}
+      </div>
+      {% if exams %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">시험지명</th><th scope="col">상태</th><th scope="col" class="numeric">제출 인원</th><th scope="col" class="numeric">등록일</th></tr></thead>
+          <tbody>
+            {% for exam in exams %}
+            <tr>
+              <th scope="row">
+                {% if exam.status == 'draft' %}<a href="{% url 'review-exam' exam.pk %}">{{ exam.title }}</a>
+                {% else %}<a href="{% url 'exam-results' exam.pk %}">{{ exam.title }}</a>{% endif %}
+                <span class="cell-meta">{{ exam.classroom }} · {{ exam.question_count }}문항</span>
+              </th>
+              <td><span class="badge {{ exam.status }}">{{ exam.get_status_display }}</span></td>
+              <td class="numeric">{{ exam.participant_count }}명</td>
+              <td class="numeric nowrap">{{ exam.created_at|date:'y.m.d' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% elif exam_count %}
+      <p class="panel-empty muted">이 상태의 시험이 없습니다.</p>
+      {% else %}
+      <div class="panel-empty">
+        <p>등록된 시험이 없습니다.</p>
+        <p class="muted">첫 시험을 만들기 전에 <a href="{% url 'admin:index' %}">학원 정보</a>에서 학년과 반을 등록하세요.</p>
+      </div>
+      {% endif %}
+    </section>
+  </div>
+  <aside class="section-stack" aria-label="시험 바로가기">
+    <section class="panel">
+      <div class="panel-heading">
+        <h2>접수 중인 시험</h2>
+        <span class="muted">{{ open_count }}개</span>
+      </div>
+      {% if open_exams %}
+      <ul class="quick-list">
+        {% for exam in open_exams %}
+        <li><a href="{% url 'exam-results' exam.pk %}">
+          <span><strong>{{ exam.title }}</strong><small>{{ exam.classroom }}</small></span>
+          <span class="quick-value">{{ exam.participant_count }}명</span>
+        </a></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted">접수 중인 시험이 없습니다.</p>{% endif %}
+    </section>
+    <section class="panel">
+      <div class="panel-heading">
+        <h2>검수할 초안</h2>
+        <span class="muted">{{ draft_count }}개</span>
+      </div>
+      {% if drafts %}
+      <ul class="quick-list">
+        {% for exam in drafts %}
+        <li><a href="{% url 'review-exam' exam.pk %}">
+          <span><strong>{{ exam.title }}</strong><small>{{ exam.classroom }}</small></span>
+          <span class="quick-value">검수 <span aria-hidden="true">›</span></span>
+        </a></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted">검수할 초안이 없습니다.</p>{% endif %}
+    </section>
+  </aside>
 </div>
-{% if exams %}
-<div class="panel table-wrap">
-  <table>
-    <thead><tr><th scope="col">시험지명</th><th scope="col">반</th><th scope="col">상태</th><th scope="col" class="numeric">제출 인원</th><th scope="col">등록일</th></tr></thead>
-    <tbody>
-      {% for exam in exams %}
-      <tr>
-        <th scope="row">{% if exam.status == 'draft' %}
-          <a href="{% url 'review-exam' exam.pk %}">{{ exam.title }}</a>
-          {% else %}<a href="{% url 'exam-results' exam.pk %}">{{ exam.title }}</a>{% endif %}
-        </th>
-        <td>{{ exam.classroom }}</td>
-        <td><span class="badge {{ exam.status }}">{{ exam.get_status_display }}</span></td>
-        <td class="numeric">{{ exam.participant_count }}명</td>
-        <td class="nowrap">{{ exam.created_at|date:'Y.m.d' }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-{% else %}
-<div class="panel empty">
-  <p>등록된 시험이 없습니다.</p>
-  <p class="muted">첫 시험 전에 <a href="{% url 'admin:index' %}">학원 정보</a>에서 학년, 반, 학생 명단, 단원을 등록하세요.</p>
-</div>
-{% endif %}
 {% endblock %}

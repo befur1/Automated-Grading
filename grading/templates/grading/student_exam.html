@@ -2,9 +2,10 @@
 {% block title %}{{ exam.title }} 답안 제출 · 과학 채점{% endblock %}
 {% block page_class %}narrow{% endblock %}
 {% block content %}
-<h1>{{ exam.title }}</h1>
-<p class="meta">{{ exam.classroom }} · {{ exam.question_count }}문항</p>
-<form class="panel stack" method="post" id="student-answer-form">
+<header class="page-heading">
+  <div><h1>{{ exam.title }}</h1><p class="meta">{{ exam.classroom }} · {{ exam.question_count }}문항</p></div>
+</header>
+<form class="panel stack form-panel answer-sheet" method="post" id="student-answer-form">
   {% csrf_token %}{{ form.token }}{{ form.non_field_errors }}
   <div class="field">{{ form.student_name.label_tag }}{{ form.student_name }}{{ form.student_name.errors }}</div>
   <div>

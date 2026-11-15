@@ -2,9 +2,14 @@
 {% block title %}{{ submission.submitted_name }} · {{ submission.exam.title }}{% endblock %}
 {% block content %}
 <a class="back" href="{% url 'exam-results' submission.exam_id %}">← 시험 결과</a>
-<h1>{{ submission.exam.title }}</h1>
-<p class="meta"><a href="{% url 'student-detail' submission.student_id %}">{{ submission.submitted_name }}</a> · 오답 {{ submission.wrong_count }}개 / {{ submission.exam.question_count }}문항</p>
-<section class="panel table-wrap">
+<header class="page-heading">
+  <div>
+    <h1>{{ submission.exam.title }}</h1>
+    <p class="meta"><a href="{% url 'student-detail' submission.student_id %}">{{ submission.submitted_name }}</a> · 오답 {{ submission.wrong_count }}개 / {{ submission.exam.question_count }}문항</p>
+  </div>
+</header>
+<section class="panel list-panel">
+<div class="table-wrap">
 <table>
   <thead><tr><th scope="col">문항</th><th scope="col">제출 답</th><th scope="col">정답</th><th scope="col">단원</th><th scope="col">결과</th></tr></thead>
   <tbody>
@@ -19,5 +24,6 @@
   {% endfor %}
   </tbody>
 </table>
+</div>
 </section>
 {% endblock %}

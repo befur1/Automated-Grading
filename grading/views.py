@@ -1,3 +1,4 @@
+from datetime import timedelta
 from functools import wraps
 from statistics import mean, median
 
@@ -6,6 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import OperationalError, transaction
 from django.db.models import Count, Prefetch, Q
+from django.db.models.functions import TruncDate
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -46,10 +48,43 @@ def healthcheck(request):
 @staff_only
 @require_GET
 def dashboard(request):
-    exams = Exam.objects.select_related("classroom__grade").annotate(
+    all_exams = list(Exam.objects.select_related("classroom__grade").annotate(
         participant_count=Count("submissions")
+    ))
+    selected_status = request.GET.get("status")
+    if selected_status not in Exam.Status.values:
+        selected_status = ""
+    open_exams = [exam for exam in all_exams if exam.status == Exam.Status.OPEN]
+    drafts = [exam for exam in all_exams if exam.status == Exam.Status.DRAFT]
+
+    end = timezone.localdate()
+    start = end - timedelta(days=6)
+    counts = dict(
+        Submission.objects.filter(submitted_at__date__range=(start, end))
+        .annotate(day=TruncDate("submitted_at")).values("day")
+        .annotate(total=Count("pk")).values_list("day", "total")
     )
-    return render(request, "grading/dashboard.html", {"exams": exams})
+    peak = max(counts.values(), default=1)
+    activity = []
+    for offset in range(7):
+        day = start + timedelta(days=offset)
+        count = counts.get(day, 0)
+        activity.append({"day": day, "total": count, "height": 100 * count // peak})
+
+    return render(request, "grading/dashboard.html", {
+        "exams": [exam for exam in all_exams if not selected_status or exam.status == selected_status],
+        "exam_count": len(all_exams),
+        "open_count": len(open_exams),
+        "draft_count": len(drafts),
+        "submission_count": sum(exam.participant_count for exam in all_exams),
+        "open_exams": open_exams[:4],
+        "drafts": drafts[:4],
+        "status_choices": [("", "전체"), *Exam.Status.choices],
+        "selected_status": selected_status,
+        "activity": activity,
+        "activity_count": sum(counts.values()),
+        "today": end,
+    })
 
 
 @staff_only

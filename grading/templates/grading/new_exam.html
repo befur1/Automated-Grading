@@ -3,12 +3,12 @@
 {% block page_class %}narrow{% endblock %}
 {% block content %}
 <a class="back" href="{% url 'dashboard' %}">← 시험 세션</a>
-<section class="panel">
+<section class="panel form-panel">
   <h1>시험 만들기</h1>
   <form class="stack" method="post">
     {% csrf_token %}
     {% include 'grading/form_fields.html' %}
-    <button class="button" type="submit">검수 표 열기</button>
+    <button class="button submit-button" type="submit">검수 표 열기</button>
   </form>
 </section>
 {% endblock %}

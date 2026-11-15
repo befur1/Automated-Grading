@@ -1,5 +1,6 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 from unittest.mock import patch
 
@@ -10,6 +11,7 @@ from django.core.management import call_command
 from django.db import connections
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from .models import Classroom, Enrollment, Exam, Grade, Question, Student, Submission, Unit
 
@@ -95,6 +97,24 @@ class GradingWorkflowTests(TestCase):
         ).status_code, 403)
         self.assertEqual(self.staff.get(reverse("admin:grading_enrollment_changelist")).status_code, 200)
         self.assertEqual(self.staff.get(reverse("admin:auth_user_changelist")).status_code, 403)
+
+    def test_dashboard_shows_seven_days_of_submissions_and_filters_the_exam_list(self):
+        self.create_draft(1, "검수 중인 시험")
+        exam = self.publish(self.create_draft(1, "접수 중인 시험"), ["1"])
+        for student in self.students[:3]:
+            self.submit(exam, student, ["1"])
+
+        now = timezone.now()
+        exam.submissions.filter(student=self.students[0]).update(submitted_at=now - timedelta(days=7))
+        exam.submissions.filter(student=self.students[1]).update(submitted_at=now - timedelta(days=6))
+
+        page = self.staff.get(reverse("dashboard"), {"status": "open"})
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual([session.pk for session in page.context["exams"]], [exam.pk])
+        self.assertEqual(page.context["exam_count"], 2)
+        self.assertEqual(page.context["submission_count"], 3)
+        self.assertEqual(page.context["activity_count"], 2)
+        self.assertEqual([point["total"] for point in page.context["activity"]], [1, 0, 0, 0, 0, 0, 1])
 
     @override_settings(GEMINI_API_KEY="integration-fixture-key")
     def test_upload_checks_merge_with_manual_review_and_prevent_stale_save(self):
