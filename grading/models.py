@@ -51,6 +51,7 @@ class Classroom(models.Model):
 
 class Student(models.Model):
     name = models.CharField("학생 이름", max_length=60)
+    school = models.CharField("학교", max_length=60, blank=True)
 
     class Meta:
         ordering = ["name", "pk"]

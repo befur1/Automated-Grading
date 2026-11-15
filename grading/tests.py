@@ -1,6 +1,9 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Barrier
 from unittest.mock import patch
 
@@ -8,6 +11,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import connections
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
@@ -101,6 +105,44 @@ class GradingWorkflowTests(TestCase):
         ).status_code, 403)
         self.assertEqual(self.staff.get(reverse("admin:grading_enrollment_changelist")).status_code, 200)
         self.assertEqual(self.staff.get(reverse("admin:auth_user_changelist")).status_code, 403)
+
+    def test_roster_import_shows_schools_and_preserves_existing_enrollments(self):
+        student = self.students[0]
+        existing = Enrollment.objects.get(student=student)
+        existing.active = False
+        existing.save(update_fields=["active"])
+        header = "학년,반,이름,학교,재원\n"
+        rows = (
+            f"중3,토요반,{student.name},테스트중,재원\n"
+            "고1,일요반,신규 학생,테스트고,비재원\n"
+            "고1,일요반,학교 미기재,,재원\n"
+        )
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "roster.csv"
+            source.write_text(header + rows, encoding="utf-8-sig")
+            call_command("import_roster", source, dry_run=True, stdout=StringIO())
+            self.assertFalse(Classroom.objects.filter(name="일요반").exists())
+            call_command("import_roster", source, stdout=StringIO())
+            call_command("import_roster", source, stdout=StringIO())
+
+            source.write_text(
+                header + "고1,일요반,저장되면 안 되는 학생,,재원\n"
+                f"중3,토요반,{student.name},다른학교,재원\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesMessage(CommandError, "기존 반별 명단과 이름 또는 학교가 다릅니다"):
+                call_command("import_roster", source, stdout=StringIO())
+
+        self.assertFalse(Student.objects.filter(name="저장되면 안 되는 학생").exists())
+        self.assertFalse(Enrollment.objects.get(pk=existing.pk).active)
+        self.assertEqual(Enrollment.objects.filter(classroom__name="일요반").count(), 2)
+        self.assertFalse(Enrollment.objects.get(student__name="신규 학생").active)
+        self.assertEqual(Student.objects.get(name="학교 미기재").school, "")
+        listing = self.staff.get(reverse("student-list"), {"q": "테스트중"})
+        self.assertEqual(list(listing.context["students"]), [student])
+        self.assertContains(listing, "테스트중")
+        self.assertContains(self.staff.get(reverse("student-detail", args=[student.pk])), "테스트중")
+        self.assertContains(self.staff.get(reverse("admin:grading_student_add")), 'name="school"')
 
     def test_dashboard_shows_seven_days_of_submissions_and_filters_the_exam_list(self):
         self.create_draft(1, "검수 중인 시험")

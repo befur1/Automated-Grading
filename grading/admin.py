@@ -27,7 +27,9 @@ class ClassroomAdmin(admin.ModelAdmin):
 
 @admin.register(Student)
 class StudentAdmin(admin.ModelAdmin):
-    search_fields = ("name",)
+    list_display = ("name", "school")
+    list_filter = ("school",)
+    search_fields = ("name", "school")
 
 
 @admin.register(Enrollment)

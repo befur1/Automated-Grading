@@ -2,7 +2,9 @@
 {% block title %}{{ student.name }} · 과학 채점{% endblock %}
 {% block content %}
 <a class="back" href="{% url 'student-list' %}">← 학생</a>
-<header class="page-heading"><h1>{{ student.name }}</h1></header>
+<header class="page-heading">
+  <div><h1>{{ student.name }}</h1>{% if student.school %}<p class="meta">{{ student.school }}</p>{% endif %}</div>
+</header>
 <div class="detail-layout">
   <section class="panel list-panel">
     <div class="panel-heading"><h2>시험 기록</h2></div>

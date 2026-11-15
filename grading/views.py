@@ -202,7 +202,7 @@ def student_list(request):
     query = request.GET.get("q", "").strip()[:60]
     students = Student.objects.all()
     if query:
-        students = students.filter(name__icontains=query)
+        students = students.filter(Q(name__icontains=query) | Q(school__icontains=query))
     students = students.annotate(exam_count=Count("submissions")).prefetch_related(
         Prefetch(
             "enrollment_set",

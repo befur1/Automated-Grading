@@ -4,5 +4,6 @@ __pycache__/
 *.sqlite3
 *.sqlite3-*
 .env
+/roster.local.csv
 staticfiles/
 .DS_Store
