@@ -35,11 +35,15 @@ def student_url(exam):
 
 def student_payload(browser, exam, student, answers):
     page = browser.get(student_url(exam))
-    return {
+    payload = {
         "token": page.context["form"].initial["token"],
         "student_name": student.name,
-        **{f"q{number}": answer for number, answer in enumerate(answers, start=1)},
     }
+    for start in range(0, len(answers), 5):
+        group = answers[start:start + 5]
+        separator = "/" if any(len(answer) > 1 for answer in group) else ""
+        payload[f"answers_{start + 1}"] = separator.join(group)
+    return payload
 
 
 class GradingWorkflowTests(TestCase):
@@ -258,12 +262,13 @@ class GradingWorkflowTests(TestCase):
         exam = self.publish(self.create_draft(6), ["1", "13", "5", "2", "4", "1"])
         browser = Client()
         page = browser.get(student_url(exam))
-        self.assertEqual([len(group) for group in page.context["form"].groups()], [5, 1])
+        self.assertContains(page, "1–5번")
+        self.assertContains(page, "6번")
         self.assertNotContains(page, "생태계 평형")
         self.assertIn("no-store", page["Cache-Control"])
 
         payload = student_payload(browser, exam, self.students[0], ["1", "31", "0", "2", "3", "1"])
-        invalid = browser.post(student_url(exam), dict(payload, q2="11"))
+        invalid = browser.post(student_url(exam), dict(payload, answers_1="1/11/0/2/3"))
         self.assertContains(invalid, "중복 없이", status_code=400)
         self.assertEqual(Submission.objects.count(), 0)
         mismatch = browser.post(student_url(exam), dict(payload, student_name="없는 학생"))
@@ -280,7 +285,7 @@ class GradingWorkflowTests(TestCase):
         enrollment.save(update_fields=["submission_name"])
         self.assertContains(browser.post(student_url(exam), payload), "오답 2개")
         self.assertContains(self.staff.get(reverse("exam-results", args=[exam.pk])), self.students[0].name)
-        changed = browser.post(student_url(exam), dict(payload, q3="5"))
+        changed = browser.post(student_url(exam), dict(payload, answers_1="1/31/5/2/3"))
         self.assertContains(changed, "양식은 이미 제출", status_code=409)
 
         second_browser = Client()
@@ -295,6 +300,31 @@ class GradingWorkflowTests(TestCase):
         self.assertEqual(Submission.objects.count(), 1)
         review_response = self.staff.get(reverse("review-exam", args=[exam.pk]))
         self.assertRedirects(review_response, reverse("exam-results", args=[exam.pk]))
+
+    def test_student_submits_five_answers_per_field_and_a_short_final_group(self):
+        exam = self.publish(self.create_draft(12), list("123453412354"))
+        url = student_url(exam)
+        browser = Client()
+        page = browser.get(url)
+        self.assertContains(page, "data-answer-group", count=3)
+        self.assertContains(page, "11–12번")
+        payload = {
+            "student_name": self.students[0].name,
+            "token": page.context["form"].initial["token"],
+            "answers_1": "12345",
+            "answers_6": "34123",
+            "answers_11": "50",
+        }
+
+        invalid = browser.post(url, dict(payload, answers_1="1234", answers_11="504"))
+        self.assertContains(invalid, "이 칸에는 5문항의 답을 입력하세요.", status_code=400)
+        self.assertContains(invalid, "이 칸에는 2문항의 답을 입력하세요.", status_code=400)
+        self.assertContains(invalid, 'value="34123"', status_code=400)
+        self.assertFalse(Submission.objects.exists())
+
+        result = browser.post(url, payload)
+        self.assertContains(result, "오답 1개")
+        self.assertEqual(result.context["results"], [(n, n != 12) for n in range(1, 13)])
 
     def test_session_averages_medians_and_student_history(self):
         exam = self.publish(self.create_draft(9), ["1"] * 9, [self.units[0]] * 4 + [self.units[1]] * 5)

@@ -457,17 +457,25 @@ tbody tr:last-child > * { border-bottom: 0; }
 
 .answer-sheet { gap: 16px; }
 .answer-sheet > .field { max-width: 280px; }
-.answer-sheet h2 { margin-bottom: 4px; }
+.answer-entry { display: grid; gap: 12px; }
+.answer-intro h2 { margin-bottom: 4px; }
+.answer-intro p, .answer-tip { color: var(--muted); font-size: .875rem; }
+.answer-tip { margin-top: 2px; }
+.answer-field {
+  grid-template-columns: 5rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+}
+.answer-field label { font-size: .875rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.answer-field input { min-height: 44px; font-size: 1rem; font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+.answer-field .errorlist { grid-column: 2; }
 
-.answer-group, .result-grid {
+.result-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
 }
 
-.answer-group { align-items: start; }
-.answer-field label { color: var(--muted); font-size: .81rem; text-align: center; }
-.answer-field input { min-height: 48px; padding-inline: 3px; text-align: center; font-size: 1rem; font-variant-numeric: tabular-nums; }
 .submit-button { width: 100%; min-height: 44px; margin-top: 4px; }
 
 .result-summary {
@@ -516,7 +524,7 @@ tbody tr:last-child > * { border-bottom: 0; }
   .dashboard-layout > aside, .imports { grid-template-columns: minmax(0, 1fr); }
   .review-grid { grid-template-columns: 1.4rem minmax(4rem, 5.8rem) minmax(0, 1fr); gap: 7px; }
   .review-count .actions { gap: 6px; flex-wrap: wrap; }
-  .answer-group, .result-grid { gap: 5px; }
+  .result-grid { gap: 5px; }
 }
 
 @media (max-width: 350px) {

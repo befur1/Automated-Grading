@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError
 from .models import MAX_QUESTIONS, UNIT_NAME_MAX_LENGTH, Exam, clean_unit_name
 
 NEW_UNIT = "new"
+ANSWERS_PER_GROUP = 5
 
 
 def parse_choices(value, *, allow_unanswered=False):
@@ -127,31 +128,43 @@ class SubmissionForm(forms.Form):
 
     def __init__(self, count, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.numbers = range(1, count + 1)
-        for number in self.numbers:
-            self.fields[f"q{number}"] = forms.CharField(
-                label=f"{number}번",
-                max_length=5,
-                error_messages={"required": "답을 입력하세요."},
+        self.group_sizes = {}
+        for start in range(1, count + 1, ANSWERS_PER_GROUP):
+            end = min(start + ANSWERS_PER_GROUP - 1, count)
+            size = end - start + 1
+            name = f"answers_{start}"
+            self.group_sizes[name] = size
+            self.fields[name] = forms.CharField(
+                label=f"{start}–{end}번" if size > 1 else f"{start}번",
+                max_length=64,
+                error_messages={"required": "이 묶음의 답안을 입력하세요."},
                 widget=forms.TextInput(attrs={
-                    "inputmode": "numeric", "autocomplete": "off", "spellcheck": "false",
+                    "autocomplete": "off", "autocapitalize": "off", "spellcheck": "false",
+                    "placeholder": "12345"[:size], "data-answer-group": "",
                 }),
             )
 
     def clean(self):
         data = super().clean()
-        for number in self.numbers:
-            name = f"q{number}"
-            if name in data:
-                try:
-                    data[name] = parse_choices(data[name], allow_unanswered=True)
-                except ValidationError as error:
-                    self.add_error(name, error)
+        for name, size in self.group_sizes.items():
+            if name not in data:
+                continue
+            value = unicodedata.normalize("NFKC", data[name]).strip()
+            if "/" in value:
+                answers = value.split("/")
+            else:
+                answers = list(value) if size > 1 else [value]
+            if len(answers) != size:
+                self.add_error(name, f"이 칸에는 {size}문항의 답을 입력하세요.")
+                continue
+            try:
+                data[name] = [parse_choices(answer, allow_unanswered=True) for answer in answers]
+            except ValidationError as error:
+                self.add_error(name, error)
         return data
 
     def groups(self):
-        fields = [self[f"q{number}"] for number in self.numbers]
-        return [fields[start:start + 5] for start in range(0, len(fields), 5)]
+        return [self[name] for name in self.group_sizes]
 
     def answers(self):
-        return [self.cleaned_data[f"q{number}"] for number in self.numbers]
+        return [answer for name in self.group_sizes for answer in self.cleaned_data[name]]

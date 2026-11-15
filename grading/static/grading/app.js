@@ -154,16 +154,16 @@ for (const form of document.querySelectorAll("[data-extraction-form]")) {
   });
 }
 
-for (const group of document.querySelectorAll("[data-answer-group]")) {
-  const fields = [...group.querySelectorAll("input")];
-  fields[0].addEventListener("paste", (event) => {
-    const answer = event.clipboardData.getData("text").normalize("NFKC").trim();
-    // Only a complete row is split, leaving shorter multi-choice values intact.
-    if (fields.length !== 5 || !/^[0-5]{5}$/.test(answer)) return;
+const answerGroups = [...document.querySelectorAll("[data-answer-group]")];
+for (const [index, field] of answerGroups.entries()) {
+  field.addEventListener("paste", (event) => {
+    const pasted = event.clipboardData.getData("text").normalize("NFKC").trim();
+    const groups = pasted.split(/\r\n?|\n|,/).map((group) => group.trim());
+    if (groups.length < 2 || index + groups.length > answerGroups.length || groups.some((group) => !group)) return;
     event.preventDefault();
-    for (const [index, field] of fields.entries()) field.value = answer[index];
-    const nextGroup = group.nextElementSibling;
-    (nextGroup?.querySelector("input") ?? fields.at(-1)).focus();
+    for (const [offset, group] of groups.entries()) answerGroups[index + offset].value = group;
+    const next = index + groups.length;
+    if (next < answerGroups.length) answerGroups[next].focus();
   });
 }
 
