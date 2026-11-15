@@ -1,0 +1,110 @@
+import re
+import unicodedata
+
+from django import forms
+from django.core.exceptions import ValidationError
+
+from .models import Exam
+
+
+def parse_choices(value, *, allow_unanswered=False):
+    value = unicodedata.normalize("NFKC", value).strip()
+    if allow_unanswered and value == "0":
+        return value
+    if not re.fullmatch(r"[1-5]{1,5}", value) or len(set(value)) != len(value):
+        hint = " 미응답은 0을 입력하세요." if allow_unanswered else ""
+        raise ValidationError(f"1~5 사이의 번호를 중복 없이 입력하세요.{hint}")
+    return "".join(sorted(value))
+
+
+class ExamForm(forms.ModelForm):
+    class Meta:
+        model = Exam
+        fields = ["classroom", "title", "question_count"]
+        widgets = {"title": forms.TextInput(attrs={"placeholder": "예: 중3 생태계 단원평가"})}
+
+
+class ReviewForm(forms.Form):
+    version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+
+    def __init__(self, exam, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.exam = exam
+        self.initial["version"] = exam.review_version
+        units = exam.classroom.grade.unit_set.all()
+        choices = [("", "단원 선택"), *((str(unit.pk), unit.name) for unit in units)]
+        existing = {question.number: question for question in exam.questions.all()}
+        self.numbers = range(1, exam.question_count + 1)
+        for number in self.numbers:
+            question = existing.get(number)
+            self.fields[f"answer_{number}"] = forms.CharField(
+                label=f"{number}번 정답",
+                required=False,
+                max_length=5,
+                initial=question.answer if question else "",
+                widget=forms.TextInput(attrs={"inputmode": "numeric", "placeholder": "예: 3 또는 13"}),
+            )
+            self.fields[f"unit_{number}"] = forms.ChoiceField(
+                label=f"{number}번 단원",
+                required=False,
+                choices=choices,
+                initial=str(question.unit_id) if question and question.unit_id else "",
+            )
+
+    def clean(self):
+        data = super().clean()
+        for number in self.numbers:
+            name = f"answer_{number}"
+            if data.get(name):
+                try:
+                    data[name] = parse_choices(data[name])
+                except ValidationError as error:
+                    self.add_error(name, error)
+
+        if self.is_bound and self.data.get("action") == "publish":
+            for number in self.numbers:
+                for name in (f"answer_{number}", f"unit_{number}"):
+                    if name in data and not data[name]:
+                        self.add_error(name, "세션을 열려면 이 항목을 입력하세요.")
+        return data
+
+    def rows(self):
+        return [(number, self[f"answer_{number}"], self[f"unit_{number}"]) for number in self.numbers]
+
+
+class SubmissionForm(forms.Form):
+    student_name = forms.CharField(
+        label="이름", max_length=60, widget=forms.TextInput(attrs={"autocomplete": "name"})
+    )
+    token = forms.CharField(max_length=200, widget=forms.HiddenInput)
+
+    def __init__(self, count, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.numbers = range(1, count + 1)
+        for number in self.numbers:
+            self.fields[f"q{number}"] = forms.CharField(
+                label=f"{number}번",
+                max_length=5,
+                error_messages={"required": "답을 입력하세요."},
+                widget=forms.TextInput(attrs={
+                    "inputmode": "numeric", "autocomplete": "off", "spellcheck": "false",
+                }),
+            )
+
+    def clean(self):
+        data = super().clean()
+        for number in self.numbers:
+            name = f"q{number}"
+            if name in data:
+                try:
+                    data[name] = parse_choices(data[name], allow_unanswered=True)
+                except ValidationError as error:
+                    self.add_error(name, error)
+        return data
+
+    def groups(self):
+        fields = [self[f"q{number}"] for number in self.numbers]
+        return [fields[start:start + 5] for start in range(0, len(fields), 5)]
+
+    def answers(self):
+        return [self.cleaned_data[f"q{number}"] for number in self.numbers]

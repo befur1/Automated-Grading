@@ -1,0 +1,51 @@
+{% extends 'grading/base.html' %}
+{% block title %}{{ exam.title }} 결과 · 과학 채점{% endblock %}
+{% block content %}
+<a class="back" href="{% url 'dashboard' %}">← 시험 세션</a>
+<div class="page-heading">
+  <div>
+    <h1>{{ exam.title }}</h1>
+    <p class="meta">{{ exam.classroom }} · {{ exam.question_count }}문항 · {{ exam.opened_at|date:'Y.m.d' }} <span class="badge {{ exam.status }}">{{ exam.get_status_display }}</span></p>
+  </div>
+  {% if exam.status == 'open' %}
+  <form method="post" action="{% url 'close-exam' exam.pk %}" data-confirm="세션을 마감하면 새 답안을 받을 수 없습니다. 마감할까요?">
+    {% csrf_token %}<button class="button secondary" type="submit">접수 마감</button>
+  </form>
+  {% endif %}
+</div>
+{% if exam.status == 'open' %}
+<section class="panel share">
+  <label for="student-url">학생 제출 링크</label>
+  <div class="actions">
+    <input id="student-url" type="url" value="{{ student_url }}" readonly>
+    <button type="button" class="button secondary" data-copy="student-url">링크 복사</button>
+  </div>
+  <span class="muted" role="status" data-copy-status></span>
+</section>
+{% endif %}
+<dl class="stats">
+  <div class="panel"><dt>제출 인원</dt><dd>{{ entries|length }}<small>명</small></dd></div>
+  <div class="panel"><dt>평균 오답 수</dt><dd>{% if entries %}{{ average_wrong|floatformat:1 }}<small>개</small>{% else %}<span aria-label="제출 없음">—</span>{% endif %}</dd></div>
+  <div class="panel"><dt>중위 오답 수</dt><dd>{% if entries %}{{ median_wrong|floatformat:1 }}<small>개</small>{% else %}<span aria-label="제출 없음">—</span>{% endif %}</dd></div>
+</dl>
+<section class="panel">
+  <h2>학생별 결과</h2>
+  {% if entries %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">학생</th><th scope="col">제출 시각</th><th scope="col" class="numeric">오답 수</th><th scope="col">채점 내용</th></tr></thead>
+      <tbody>
+      {% for entry in entries %}
+      <tr>
+        <th scope="row"><a href="{% url 'student-detail' entry.student_id %}">{{ entry.submitted_name }}</a></th>
+        <td class="nowrap">{{ entry.submitted_at|date:'m.d H:i' }}</td>
+        <td class="numeric">{{ entry.wrong_count }} / {{ exam.question_count }}</td>
+        <td><a href="{% url 'submission-detail' exam.pk entry.pk %}">보기<span class="sr-only"> · {{ entry.submitted_name }}</span></a></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">제출 없음</p>{% endif %}
+</section>
+{% endblock %}

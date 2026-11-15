@@ -1,0 +1,34 @@
+{% extends 'grading/base.html' %}
+{% block title %}시험 세션 · 과학 채점{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <h1>시험 세션</h1>
+  <a class="button" href="{% url 'new-exam' %}">시험 만들기</a>
+</div>
+{% if exams %}
+<div class="panel table-wrap">
+  <table>
+    <thead><tr><th scope="col">시험지명</th><th scope="col">반</th><th scope="col">상태</th><th scope="col" class="numeric">제출 인원</th><th scope="col">등록일</th></tr></thead>
+    <tbody>
+      {% for exam in exams %}
+      <tr>
+        <th scope="row">{% if exam.status == 'draft' %}
+          <a href="{% url 'review-exam' exam.pk %}">{{ exam.title }}</a>
+          {% else %}<a href="{% url 'exam-results' exam.pk %}">{{ exam.title }}</a>{% endif %}
+        </th>
+        <td>{{ exam.classroom }}</td>
+        <td><span class="badge {{ exam.status }}">{{ exam.get_status_display }}</span></td>
+        <td class="numeric">{{ exam.participant_count }}명</td>
+        <td class="nowrap">{{ exam.created_at|date:'Y.m.d' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="panel empty">
+  <p>등록된 시험이 없습니다.</p>
+  <p class="muted">첫 시험 전에 <a href="{% url 'admin:index' %}">학원 정보</a>에서 학년, 반, 학생 명단, 단원을 등록하세요.</p>
+</div>
+{% endif %}
+{% endblock %}

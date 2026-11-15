@@ -1,0 +1,102 @@
+import uuid
+
+from django.core import signing
+from django.db import transaction
+from django.utils import timezone
+
+from .models import Enrollment, Exam, Question, QuestionResult, Submission, normalize_name
+
+TOKEN_SALT = "grading.submission"
+TOKEN_AGE_SECONDS = 24 * 3600
+
+
+class ReviewConflict(Exception):
+    pass
+
+
+class SubmissionError(Exception):
+    pass
+
+
+@transaction.atomic
+def save_review(exam_id, form, *, publish):
+    exam = Exam.objects.select_related("classroom").select_for_update(of=("self",)).get(pk=exam_id)
+    if exam.status != Exam.Status.DRAFT or exam.review_version != form.cleaned_data["version"]:
+        raise ReviewConflict
+    unit_ids = {
+        int(form.cleaned_data[f"unit_{number}"])
+        for number in form.numbers if form.cleaned_data[f"unit_{number}"]
+    }
+    current_unit_ids = set(
+        exam.classroom.grade.unit_set.filter(pk__in=unit_ids).values_list("pk", flat=True)
+    )
+    if unit_ids != current_unit_ids:
+        raise ReviewConflict
+    questions = {question.number: question for question in exam.questions.all()}
+    for number in form.numbers:
+        question = questions[number]
+        question.answer = form.cleaned_data[f"answer_{number}"]
+        unit_id = form.cleaned_data[f"unit_{number}"]
+        question.unit_id = int(unit_id) if unit_id else None
+    Question.objects.bulk_update(questions.values(), ["answer", "unit"])
+    exam.review_version += 1
+    fields = ["review_version"]
+    if publish:
+        exam.status = Exam.Status.OPEN
+        exam.opened_at = timezone.now()
+        fields += ["status", "opened_at"]
+    exam.save(update_fields=fields)
+
+
+def make_submission_token(exam):
+    return signing.dumps({"exam": str(exam.public_id), "request": str(uuid.uuid4())}, salt=TOKEN_SALT)
+
+
+def read_submission_token(exam, token):
+    try:
+        data = signing.loads(token, salt=TOKEN_SALT, max_age=TOKEN_AGE_SECONDS)
+        if data["exam"] == str(exam.public_id):
+            return uuid.UUID(data["request"])
+    except (signing.BadSignature, ValueError, TypeError, KeyError):
+        pass
+    raise SubmissionError("제출 화면이 만료되었습니다. 페이지를 새로 고친 뒤 다시 제출해 주세요.")
+
+
+@transaction.atomic
+def submit_answers(exam_id, request_id, student_name, answers):
+    exam = Exam.objects.select_for_update().get(pk=exam_id)
+    existing = Submission.objects.filter(exam=exam, request_id=request_id).first()
+    if existing:
+        # A signed form token allows a browser to repeat the same submission after a lost response.
+        old_answers = list(existing.results.values_list("response", flat=True))
+        if answers == old_answers and normalize_name(existing.submitted_name) == normalize_name(student_name):
+            return existing
+        raise SubmissionError("이 양식은 이미 제출되었습니다. 새 제출 화면을 열어 주세요.")
+
+    if exam.status != Exam.Status.OPEN:
+        raise SubmissionError("답안 접수가 마감되었습니다.")
+
+    enrollment = Enrollment.objects.filter(
+        classroom_id=exam.classroom_id, normalized_name=normalize_name(student_name), active=True
+    ).first()
+    if enrollment is None:
+        raise SubmissionError("반 명단과 이름이 일치하지 않습니다. 조교에게 제출 이름을 확인해 주세요.")
+    if Submission.objects.filter(exam=exam, student_id=enrollment.student_id).exists():
+        raise SubmissionError("이미 제출된 답안이 있습니다. 조교에게 확인해 주세요.")
+
+    questions = list(exam.questions.all())
+    if len(questions) != len(answers) or any(not question.answer for question in questions):
+        raise SubmissionError("시험 문항을 확인할 수 없습니다. 조교에게 알려 주세요.")
+    results = [
+        QuestionResult(question=question, response=answer, is_correct=question.answer == answer)
+        for question, answer in zip(questions, answers, strict=True)
+    ]
+    submission = Submission.objects.create(
+        exam=exam, student_id=enrollment.student_id, request_id=request_id,
+        submitted_name=enrollment.submission_name,
+        wrong_count=sum(not result.is_correct for result in results),
+    )
+    for result in results:
+        result.submission = submission
+    QuestionResult.objects.bulk_create(results)
+    return submission

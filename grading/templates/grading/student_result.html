@@ -1,0 +1,19 @@
+{% extends 'grading/base.html' %}
+{% block title %}{{ exam.title }} 채점 결과 · 과학 채점{% endblock %}
+{% block page_class %}narrow{% endblock %}
+{% block content %}
+<h1>{{ exam.title }}</h1>
+<section class="panel">
+  <h2>채점 결과</h2>
+  <p class="result-summary"><strong>오답 {{ wrong_count }}개</strong><span> / 총 {{ exam.question_count }}문항</span></p>
+  <ol class="result-grid" aria-label="문항별 정오">
+    {% for number, is_correct in results %}
+    <li class="result-cell">
+      <span>{{ number }}번</span>
+      {% if is_correct %}<span class="outcome correct" aria-label="정답">O</span>
+      {% else %}<span class="outcome wrong" aria-label="오답">X</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endblock %}

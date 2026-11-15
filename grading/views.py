@@ -1,0 +1,239 @@
+from functools import wraps
+from statistics import mean, median
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.db import OperationalError, transaction
+from django.db.models import Count, Prefetch, Q
+from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+
+from .extraction import ExtractionError, PROMPTS, extract_rows, prepare_review
+from .forms import ExamForm, ReviewForm, SubmissionForm
+from .models import Enrollment, Exam, Question, QuestionResult, Student, Submission
+from .services import (
+    ReviewConflict,
+    SubmissionError,
+    make_submission_token,
+    read_submission_token,
+    save_review,
+    submit_answers,
+)
+
+
+def staff_only(view):
+    @login_required
+    @never_cache
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if not request.user.is_staff or not request.user.has_perm("grading.operate_exams"):
+            raise PermissionDenied
+        return view(request, *args, **kwargs)
+
+    return wrapped
+
+
+@require_GET
+def healthcheck(request):
+    return HttpResponse("ok", content_type="text/plain")
+
+
+@staff_only
+@require_GET
+def dashboard(request):
+    exams = Exam.objects.select_related("classroom__grade").annotate(
+        participant_count=Count("submissions")
+    )
+    return render(request, "grading/dashboard.html", {"exams": exams})
+
+
+@staff_only
+@require_http_methods(["GET", "POST"])
+def new_exam(request):
+    if request.method == "POST":
+        form = ExamForm(request.POST)
+        if form.is_valid():
+            with transaction.atomic():
+                exam = form.save()
+                Question.objects.bulk_create([
+                    Question(exam=exam, number=number)
+                    for number in range(1, exam.question_count + 1)
+                ])
+            return redirect("review-exam", pk=exam.pk)
+    else:
+        form = ExamForm()
+    return render(request, "grading/new_exam.html", {"form": form})
+
+
+@staff_only
+@require_http_methods(["GET", "POST"])
+def review_exam(request, pk):
+    exam = get_object_or_404(Exam.objects.select_related("classroom__grade"), pk=pk)
+    if exam.status != Exam.Status.DRAFT:
+        return redirect("exam-results", pk=pk)
+
+    status = 200
+    if request.method == "POST":
+        form = ReviewForm(exam, request.POST)
+        action = request.POST.get("action")
+        if action not in {"save", "publish"}:
+            form.is_valid()
+            form.add_error(None, "저장할 작업을 다시 선택해 주세요.")
+        if form.is_valid():
+            try:
+                save_review(exam.pk, form, publish=action == "publish")
+            except ReviewConflict:
+                status = 409
+                form.add_error(
+                    None,
+                    "다른 화면에서 시험을 수정했습니다. 입력을 확인한 뒤 새 검수 화면을 열어 주세요.",
+                )
+            else:
+                if action == "publish":
+                    messages.success(request, "학생 답안 접수를 시작했습니다.")
+                    return redirect("exam-results", pk=pk)
+                messages.success(request, "검수 표를 저장했습니다.")
+                return redirect("review-exam", pk=pk)
+    else:
+        form = ReviewForm(exam)
+
+    return render(request, "grading/review.html", {"exam": exam, "form": form}, status=status)
+
+
+@staff_only
+@require_POST
+def extract_document(request, pk, kind):
+    if kind not in PROMPTS:
+        raise Http404
+    exam = get_object_or_404(Exam.objects.select_related("classroom__grade"), pk=pk)
+    if exam.status != Exam.Status.DRAFT:
+        return JsonResponse({"error": "이미 열린 시험입니다."}, status=409)
+    try:
+        rows = extract_rows(request.FILES.get("document"), kind, exam.question_count)
+    except ExtractionError as error:
+        return JsonResponse({"error": str(error)}, status=422)
+    units = exam.classroom.grade.unit_set.all() if kind == "units" else []
+    review, warnings = prepare_review(rows, kind, exam.question_count, units)
+    return JsonResponse({"rows": review, "warnings": warnings})
+
+
+@staff_only
+@require_GET
+def exam_results(request, pk):
+    exam = get_object_or_404(Exam.objects.select_related("classroom__grade"), pk=pk)
+    if exam.status == Exam.Status.DRAFT:
+        return redirect("review-exam", pk=pk)
+    entries = list(exam.submissions.order_by("submitted_name", "pk"))
+    counts = [entry.wrong_count for entry in entries]
+    student_url = request.build_absolute_uri(reverse("student-exam", args=[exam.public_id]))
+    return render(request, "grading/exam_results.html", {
+        "exam": exam,
+        "entries": entries,
+        "average_wrong": mean(counts) if counts else None,
+        "median_wrong": median(counts) if counts else None,
+        "student_url": student_url,
+    })
+
+
+@staff_only
+@require_POST
+def close_exam(request, pk):
+    with transaction.atomic():
+        exam = get_object_or_404(Exam.objects.select_for_update(), pk=pk)
+        if exam.status == Exam.Status.OPEN:
+            exam.status = Exam.Status.CLOSED
+            exam.closed_at = timezone.now()
+            exam.save(update_fields=["status", "closed_at"])
+            messages.success(request, "답안 접수를 마감했습니다.")
+    return redirect("exam-results", pk=exam.pk)
+
+
+@staff_only
+@require_GET
+def student_list(request):
+    query = request.GET.get("q", "").strip()[:60]
+    students = Student.objects.all()
+    if query:
+        students = students.filter(name__icontains=query)
+    students = students.annotate(exam_count=Count("submissions")).prefetch_related(
+        Prefetch(
+            "enrollment_set",
+            queryset=Enrollment.objects.filter(active=True).select_related("classroom__grade"),
+            to_attr="active_enrollments",
+        )
+    )
+    return render(request, "grading/students.html", {"students": students, "query": query})
+
+
+@staff_only
+@require_GET
+def student_detail(request, pk):
+    student = get_object_or_404(Student, pk=pk)
+    submissions = student.submissions.select_related("exam", "exam__classroom__grade")
+    units = list(
+        QuestionResult.objects.filter(submission__student=student)
+        .values("question__unit_id", "question__unit__name")
+        .annotate(total=Count("pk"), wrong=Count("pk", filter=Q(is_correct=False)))
+    )
+    for unit in units:
+        unit["wrong_rate"] = 100 * unit["wrong"] / unit["total"]
+    units.sort(key=lambda unit: (-unit["wrong_rate"], -unit["total"], unit["question__unit__name"]))
+    return render(request, "grading/student_detail.html", {
+        "student": student, "submissions": submissions, "units": units,
+    })
+
+
+@staff_only
+@require_GET
+def submission_detail(request, pk, submission_id):
+    submission = get_object_or_404(
+        Submission.objects.select_related("student", "exam"), exam_id=pk, pk=submission_id
+    )
+    return render(request, "grading/submission_detail.html", {
+        "submission": submission,
+        "results": submission.results.select_related("question__unit"),
+    })
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def student_exam(request, public_id):
+    exam = get_object_or_404(Exam, public_id=public_id)
+    if exam.status == Exam.Status.DRAFT:
+        raise Http404
+    if request.method == "GET":
+        if exam.status == Exam.Status.CLOSED:
+            return render(request, "grading/student_closed.html", {"exam": exam})
+        form = SubmissionForm(exam.question_count, initial={"token": make_submission_token(exam)})
+        return render(request, "grading/student_exam.html", {"exam": exam, "form": form})
+
+    form = SubmissionForm(exam.question_count, request.POST)
+    status = 400
+    if form.is_valid():
+        try:
+            request_id = read_submission_token(exam, form.cleaned_data["token"])
+            submission = submit_answers(
+                exam.pk, request_id, form.cleaned_data["student_name"], form.answers()
+            )
+        except SubmissionError as error:
+            status = 409
+            form.add_error(None, str(error))
+        except OperationalError as error:
+            if "locked" not in str(error).lower():
+                raise
+            status = 503
+            form.add_error(None, "제출이 몰리고 있습니다. 잠시 후 같은 화면에서 다시 제출해 주세요.")
+        else:
+            results = list(submission.results.values_list("question__number", "is_correct"))
+            return render(request, "grading/student_result.html", {
+                "exam": exam, "wrong_count": submission.wrong_count, "results": results,
+            })
+    elif form.errors.get("token"):
+        form.add_error(None, "제출 화면을 새로 연 뒤 다시 제출해 주세요.")
+
+    return render(request, "grading/student_exam.html", {"exam": exam, "form": form}, status=status)

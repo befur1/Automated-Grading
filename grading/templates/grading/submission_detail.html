@@ -1,0 +1,23 @@
+{% extends 'grading/base.html' %}
+{% block title %}{{ submission.submitted_name }} · {{ submission.exam.title }}{% endblock %}
+{% block content %}
+<a class="back" href="{% url 'exam-results' submission.exam_id %}">← 시험 결과</a>
+<h1>{{ submission.exam.title }}</h1>
+<p class="meta"><a href="{% url 'student-detail' submission.student_id %}">{{ submission.submitted_name }}</a> · 오답 {{ submission.wrong_count }}개 / {{ submission.exam.question_count }}문항</p>
+<section class="panel table-wrap">
+<table>
+  <thead><tr><th scope="col">문항</th><th scope="col">제출 답</th><th scope="col">정답</th><th scope="col">단원</th><th scope="col">결과</th></tr></thead>
+  <tbody>
+  {% for result in results %}
+  <tr>
+    <th scope="row">{{ result.question.number }}</th>
+    <td>{% if result.response == '0' %}미응답{% else %}{{ result.response }}{% endif %}</td>
+    <td>{{ result.question.answer }}</td>
+    <td>{{ result.question.unit.name }}</td>
+    <td>{% if result.is_correct %}<span class="outcome correct" aria-label="정답">O</span>{% else %}<span class="outcome wrong" aria-label="오답">X</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</section>
+{% endblock %}
