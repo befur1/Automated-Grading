@@ -1,0 +1,33 @@
+{% extends 'grading/base.html' %}
+{% block title %}{{ exam.title }} 답안 제출 · 과학 채점{% endblock %}
+{% block page_class %}narrow{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div><h1>{{ exam.title }}</h1><p class="meta">{{ exam.classroom }} · {{ exam.question_count }}문항</p></div>
+</header>
+{% if result_url %}
+<section class="panel stack remembered-result">
+  <h2>이 브라우저에 저장된 결과</h2>
+  <a class="button" href="{{ result_url }}">제출한 결과 다시 보기</a>
+</section>
+{% endif %}
+<form class="panel stack form-panel answer-sheet" method="post" id="student-answer-form">
+  {% csrf_token %}{{ form.token }}{{ form.non_field_errors }}
+  <div class="field">{{ form.student_name.label_tag }}{{ form.student_name }}{{ form.student_name.errors }}</div>
+  <div class="answer-entry" role="group" aria-labelledby="answer-heading" aria-describedby="answer-help">
+    <div class="answer-intro">
+      <h2 id="answer-heading">답안 입력</h2>
+      <p id="answer-help">다섯 문항씩 <strong>12345</strong>처럼 이어서 입력하세요. 여러 묶음은 <strong>12345, 34123</strong>처럼 한 번에 붙여넣을 수 있어요.</p>
+    </div>
+    {% for field in form.groups %}
+    <div class="field answer-field">
+      {{ field.label_tag }}
+      {{ field }}
+      {{ field.errors }}
+    </div>
+    {% endfor %}
+    <p class="answer-tip">미응답은 <strong>0</strong>을 입력하세요. 복수 응답이 있는 묶음은 문항마다 <strong>/</strong>로 나눠 입력하세요. (예: <strong>1/13/3/4/5</strong> → 두 번째 문항에 1번과 3번 선택)</p>
+  </div>
+  <button class="button submit-button" type="submit">답안 제출</button>
+</form>
+{% endblock %}

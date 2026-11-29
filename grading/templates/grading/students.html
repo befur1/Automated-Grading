@@ -1,0 +1,31 @@
+{% extends 'grading/base.html' %}
+{% block title %}학생 · 과학 채점{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <h1>학생</h1>
+  <form method="get" class="actions">
+    <label for="student-search" class="sr-only">학생 이름 또는 학교</label>
+    <input type="search" name="q" id="student-search" placeholder="학생 이름 또는 학교" maxlength="60" value="{{ query }}">
+    <button class="button secondary" type="submit">검색</button>
+  </form>
+</div>
+<section class="panel list-panel">
+  {% if students %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">이름</th><th scope="col">학교</th><th scope="col">반 · 제출 이름</th><th scope="col" class="numeric">제출한 시험</th></tr></thead>
+    <tbody>
+      {% for student in students %}
+      <tr>
+        <th scope="row"><a href="{% url 'student-detail' student.pk %}">{{ student.name }}</a></th>
+        <td>{{ student.school|default:"—" }}</td>
+        <td>{% for enrollment in student.active_enrollments %}<div>{{ enrollment.classroom }} · {{ enrollment.submission_name }}</div>{% empty %}—{% endfor %}</td>
+        <td class="numeric">{{ student.exam_count }}회</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="panel-empty muted">조회할 학생이 없습니다.</p>{% endif %}
+</section>
+{% endblock %}

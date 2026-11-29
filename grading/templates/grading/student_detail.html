@@ -1,0 +1,49 @@
+{% extends 'grading/base.html' %}
+{% block title %}{{ student.name }} · 과학 채점{% endblock %}
+{% block content %}
+<a class="back" href="{% url 'student-list' %}">← 학생</a>
+<header class="page-heading">
+  <div><h1>{{ student.name }}</h1>{% if student.school %}<p class="meta">{{ student.school }}</p>{% endif %}</div>
+</header>
+<div class="detail-layout">
+  <section class="panel list-panel">
+    <div class="panel-heading"><h2>시험 기록</h2></div>
+    {% if submissions %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">시험지명</th><th scope="col">제출일</th><th scope="col" class="numeric">오답 수</th></tr></thead>
+        <tbody>
+        {% for entry in submissions %}
+        <tr>
+          <th scope="row"><a href="{% url 'submission-detail' entry.exam_id entry.pk %}">{{ entry.exam.title }}</a><span class="cell-meta">{{ entry.exam.classroom }}</span></th>
+          <td class="nowrap">{{ entry.submitted_at|date:'Y.m.d' }}</td>
+          <td class="numeric nowrap">{{ entry.wrong_count }} / {{ entry.exam.question_count }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="panel-empty muted">제출한 시험이 없습니다.</p>{% endif %}
+  </section>
+  <section class="panel">
+    <div class="panel-heading">
+      <h2>단원별 누적</h2>
+      <span class="muted">오답률</span>
+    </div>
+    {% if units %}
+    <ul class="unit-list">
+      {% for unit in units %}
+      <li>
+        <div class="unit-heading">
+          <strong>{{ unit.question__unit__name }}</strong>
+          <span>{{ unit.wrong_rate|floatformat:-1 }}%</span>
+        </div>
+        <progress value="{{ unit.wrong }}" max="{{ unit.total }}" aria-label="{{ unit.question__unit__name }} 오답률"></progress>
+        <small class="muted">오답 {{ unit.wrong }} / 응시 {{ unit.total }}문항</small>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted">누적된 문항이 없습니다.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends 'grading/base.html' %}
+{% block title %}{{ exam.title }} 채점 결과 · 과학 채점{% endblock %}
+{% block page_class %}narrow{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div><h1>채점 결과</h1><p class="meta">{{ exam.title }}</p></div>
+</header>
+<section class="panel result-panel">
+  <p class="result-summary"><strong>오답 {{ wrong_count }}개</strong><span> / 총 {{ exam.question_count }}문항</span></p>
+  <h2>문항별 정오</h2>
+  <ol class="result-grid" aria-label="문항별 정오">
+    {% for number, is_correct in results %}
+    <li class="result-cell">
+      <span>{{ number }}번</span>
+      {% if is_correct %}<span class="outcome correct" aria-label="정답">O</span>
+      {% else %}<span class="outcome wrong" aria-label="오답">X</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+<section class="panel stack result-link-panel">
+  {% include 'grading/result_link.html' %}
+  <p class="muted">이 링크를 저장하면 다른 기기에서도 결과를 다시 볼 수 있어요. 링크를 가진 사람은 이 결과를 볼 수 있습니다.</p>
+  <a href="{% url 'student-exam' exam.public_id %}">시험 화면으로 돌아가기</a>
+</section>
+{% endblock %}

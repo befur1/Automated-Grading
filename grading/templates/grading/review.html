@@ -1,0 +1,64 @@
+{% extends 'grading/base.html' %}
+{% block title %}{{ exam.title }} 검수 · 과학 채점{% endblock %}
+{% block content %}
+<a class="back" href="{% url 'dashboard' %}">← 시험 세션</a>
+<header class="page-heading">
+  <div>
+    <h1>{{ exam.title }}</h1>
+    <p class="meta">{{ exam.classroom }} · {{ exam.question_count }}문항</p>
+  </div>
+  <span class="badge {{ exam.status }}">{{ exam.get_status_display }}</span>
+</header>
+<div class="review-layout">
+<aside class="imports section-stack" aria-label="시험 자료">
+  {% url 'extract-document' exam.pk 'units' as units_url %}
+  {% url 'extract-document' exam.pk 'answers' as answers_url %}
+  {% include 'grading/paste_table.html' with title='단원표' import_url=units_url prefix='unit' csrf_token=csrf_token only %}
+  {% include 'grading/paste_table.html' with title='정답표' import_url=answers_url prefix='answer' csrf_token=csrf_token only %}
+</aside>
+<section class="panel review-panel">
+  <div class="panel-heading">
+    <div>
+      <h2>문항 검수</h2>
+      <p class="muted">원본과 대조해 정답과 단원을 확인하세요. 복수 정답은 13처럼 입력합니다.</p>
+    </div>
+  </div>
+  <form method="post" class="stack" id="review-form" data-question-count="{{ exam.question_count }}">
+    {% csrf_token %}
+    {{ form.version }}{{ form.version.errors }}{{ form.non_field_errors }}
+    <div class="field">{{ form.title.label_tag }}{{ form.title }}{{ form.title.errors }}</div>
+    <div class="stack review-count">
+      <div class="actions">
+        {{ form.question_count.label_tag }}{{ form.question_count }}
+        {% if not form.has_submissions %}<button class="button secondary" type="submit" name="action" value="resize">문항 수 적용</button>{% endif %}
+      </div>
+      {{ form.question_count.errors }}
+      {% if form.has_submissions %}
+      <p class="muted">제출된 답안이 있어 문항 수는 고정됩니다. 정답·단원을 수정하면 기존 답안을 다시 채점합니다.</p>
+      {% else %}
+      <p class="muted">문항 수를 바꾸면 초안으로 저장됩니다. 검수를 마친 뒤 세션을 열어 주세요.</p>
+      {% endif %}
+    </div>
+    <div class="review-grid review-labels" aria-hidden="true"><span>번호</span><span>정답</span><span>단원</span></div>
+    {% for number, answer, unit, new_unit in form.rows %}
+    <div class="review-grid">
+      <span class="question-number">{{ number }}</span>
+      <div><label class="sr-only" for="{{ answer.id_for_label }}">{{ answer.label }}</label>{{ answer }}{{ answer.errors }}</div>
+      <div data-review-unit>
+        <label class="sr-only" for="{{ unit.id_for_label }}">{{ unit.label }}</label>{{ unit }}{{ unit.errors }}
+        <div class="new-unit-field" data-new-unit {% if unit.value != 'new' %}hidden{% endif %}>
+          <label class="sr-only" for="{{ new_unit.id_for_label }}">{{ new_unit.label }}</label>{{ new_unit }}{{ new_unit.errors }}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+    <div class="actions form-actions">
+      <a class="button secondary" href="{% url 'delete-exam' exam.pk %}">세션 삭제</a>
+      <button class="button secondary" type="submit" name="action" value="save" formnovalidate>{% if exam.status == 'draft' %}초안 저장{% else %}변경 사항 저장{% endif %}</button>
+      {% if exam.status == 'draft' %}<button class="button" type="submit" name="action" value="publish">세션 열기</button>
+      {% else %}<a class="button" href="{% url 'exam-results' exam.pk %}">결과로 돌아가기</a>{% endif %}
+    </div>
+  </form>
+</section>
+</div>
+{% endblock %}

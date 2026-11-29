@@ -1,0 +1,71 @@
+{% extends 'grading/base.html' %}
+{% block title %}{{ exam.title }} 결과 · 과학 채점{% endblock %}
+{% block content %}
+<a class="back" href="{% url 'dashboard' %}">← 시험 세션</a>
+<header class="page-heading">
+  <div>
+    <h1>{{ exam.title }}</h1>
+    <p class="meta">{{ exam.classroom }} · {{ exam.question_count }}문항 · {{ exam.opened_at|date:'Y.m.d' }}</p>
+  </div>
+  <span class="badge {{ exam.status }}">{{ exam.get_status_display }}</span>
+</header>
+<div class="detail-layout exam-layout">
+    <dl class="stats panel">
+      <div><dt>제출 인원</dt><dd>{{ entries|length }}<small>명</small></dd></div>
+      <div><dt>평균 오답 수</dt><dd>{% if entries %}{{ average_wrong|floatformat:1 }}<small>개</small>{% else %}<span aria-label="제출 없음">—</span>{% endif %}</dd></div>
+      <div><dt>중위 오답 수</dt><dd>{% if entries %}{{ median_wrong|floatformat:1 }}<small>개</small>{% else %}<span aria-label="제출 없음">—</span>{% endif %}</dd></div>
+    </dl>
+    <section class="panel list-panel">
+      <div class="panel-heading"><h2>학생별 결과</h2></div>
+      {% if entries %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">학생</th><th scope="col">제출 시각</th><th scope="col" class="numeric">오답 수</th><th scope="col" class="numeric">채점 내용</th></tr></thead>
+          <tbody>
+          {% for entry in entries %}
+          <tr>
+            <th scope="row"><a href="{% url 'student-detail' entry.student_id %}">{{ entry.submitted_name }}</a></th>
+            <td class="nowrap">{{ entry.submitted_at|date:'m.d H:i' }}</td>
+            <td class="numeric">{{ entry.wrong_count }} / {{ exam.question_count }}</td>
+            <td class="numeric"><a href="{% url 'submission-detail' exam.pk entry.pk %}">보기<span class="sr-only"> · {{ entry.submitted_name }}</span></a></td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<p class="panel-empty muted">제출 없음</p>{% endif %}
+    </section>
+  <aside class="section-stack" aria-label="답안 접수 관리">
+    <section class="panel stack">
+      <h2>세션 관리</h2>
+      <a class="button secondary" href="{% url 'review-exam' exam.pk %}">시험 수정</a>
+      <a class="button secondary" href="{% url 'delete-exam' exam.pk %}">세션 삭제</a>
+    </section>
+    {% if exam.status == 'open' %}
+    <section class="panel stack share">
+      <h2><label for="student-url">학생 제출 링크</label></h2>
+      <input id="student-url" type="url" value="{{ student_url }}" readonly>
+      <button type="button" class="button" data-copy="student-url">링크 복사</button>
+      <span class="muted" role="status" data-copy-status></span>
+    </section>
+    <section class="panel">
+      <h2>답안 접수</h2>
+      <form method="post" action="{% url 'close-exam' exam.pk %}" data-confirm="세션을 마감하면 새 답안을 받을 수 없습니다. 마감할까요?">
+        {% csrf_token %}<button class="button secondary" type="submit">접수 마감</button>
+      </form>
+    </section>
+    {% else %}
+    <section class="panel">
+      <h2>답안 접수</h2>
+      <p class="muted">마감{% if exam.closed_at %} · {{ exam.closed_at|date:'Y.m.d H:i' }}{% endif %}</p>
+      {% if not entries %}
+      <form method="post" action="{% url 'reopen-exam' exam.pk %}">
+        {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
+        <button class="button" type="submit">접수 재개</button>
+      </form>
+      {% else %}<p class="muted">제출 인원이 0명인 세션만 재개할 수 있습니다.</p>{% endif %}
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

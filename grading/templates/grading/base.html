@@ -1,0 +1,44 @@
+{% load static %}
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}과학 채점{% endblock %}</title>
+  <script src="{% static 'grading/theme.js' %}"></script>
+  {% include 'grading/font.html' %}
+  <link rel="stylesheet" href="{% static 'grading/app.css' %}">
+  <script defer src="{% static 'grading/app.js' %}"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      {% if user.is_staff and perms.grading.operate_exams %}
+      <a class="brand" href="{% url 'dashboard' %}"><span class="brand-mark" aria-hidden="true">✓</span>과학 채점</a>
+      {% with page=request.resolver_match.url_name %}
+      <nav class="topbar-nav" aria-label="조교 메뉴">
+        <a href="{% url 'dashboard' %}" {% if page == 'dashboard' %}aria-current="page"{% elif page == 'new-exam' or page == 'review-exam' or page == 'exam-results' or page == 'submission-detail' %}aria-current="location"{% endif %}>시험</a>
+        <a href="{% url 'student-list' %}" {% if page == 'student-list' %}aria-current="page"{% elif page == 'student-detail' %}aria-current="location"{% endif %}>학생</a>
+        <a href="{% url 'admin:index' %}">학원 정보</a>
+      </nav>
+      {% endwith %}
+      <div class="topbar-actions">
+        <form method="post" action="{% url 'logout' %}">
+          {% csrf_token %}<button class="nav-button" type="submit">로그아웃</button>
+        </form>
+        {% include 'grading/theme_toggle.html' %}
+        <a class="button primary-action" href="{% url 'new-exam' %}"><span aria-hidden="true">+</span> 시험 만들기</a>
+      </div>
+      {% else %}
+      <span class="brand"><span class="brand-mark" aria-hidden="true">✓</span>과학 채점</span>
+      <div class="topbar-actions">{% include 'grading/theme_toggle.html' %}</div>
+      {% endif %}
+    </div>
+  </header>
+  <main class="page {% block page_class %}{% endblock %}">
+    {% for message in messages %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

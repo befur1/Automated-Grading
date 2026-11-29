@@ -1,0 +1,11 @@
+{% extends 'grading/base.html' %}
+{% block title %}{{ exam.title }} 접수 마감 · 과학 채점{% endblock %}
+{% block page_class %}narrow{% endblock %}
+{% block content %}
+<h1>{{ exam.title }}</h1>
+<section class="panel">
+  <h2>답안 접수가 마감되었습니다.</h2>
+  <p class="muted">제출에 관한 사항은 조교에게 확인해 주세요.</p>
+  {% if result_url %}<a class="button" href="{{ result_url }}">제출한 결과 다시 보기</a>{% endif %}
+</section>
+{% endblock %}
