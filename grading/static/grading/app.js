@@ -170,10 +170,10 @@ for (const [index, field] of answerGroups.entries()) {
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
     const input = document.getElementById(button.dataset.copy);
-    const status = document.querySelector("[data-copy-status]");
+    const status = button.closest(".share").querySelector("[data-copy-status]");
     try {
       await navigator.clipboard.writeText(input.value);
-      status.textContent = "학생 제출 링크를 복사했습니다.";
+      status.textContent = button.dataset.copyMessage || "학생 제출 링크를 복사했습니다.";
     } catch {
       input.focus();
       input.select();

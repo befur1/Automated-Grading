@@ -1,0 +1,15 @@
+{% extends 'grading/base.html' %}
+{% block title %}세션 삭제 · 과학 채점{% endblock %}
+{% block page_class %}narrow{% endblock %}
+{% block content %}
+<section class="panel stack">
+  <h1>세션을 삭제할까요?</h1>
+  <p><strong>{{ exam.title }}</strong> · {{ exam.classroom }} · {{ exam.question_count }}문항</p>
+  <p>제출된 답안 {{ submission_count }}명분과 문항별 채점 기록이 함께 삭제됩니다. 학생의 누적 통계에서도 빠지며 복구할 수 없습니다.</p>
+  <form method="post" class="actions">
+    {% csrf_token %}{{ form.version }}{{ form.submission_count }}
+    <a class="button secondary" href="{% url 'exam-results' exam.pk %}">취소</a>
+    <button class="button" type="submit">세션과 답안 삭제</button>
+  </form>
+</section>
+{% endblock %}

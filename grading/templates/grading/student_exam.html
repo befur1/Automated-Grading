@@ -5,6 +5,12 @@
 <header class="page-heading">
   <div><h1>{{ exam.title }}</h1><p class="meta">{{ exam.classroom }} · {{ exam.question_count }}문항</p></div>
 </header>
+{% if result_url %}
+<section class="panel stack remembered-result">
+  <h2>이 브라우저에 저장된 결과</h2>
+  <a class="button" href="{{ result_url }}">제출한 결과 다시 보기</a>
+</section>
+{% endif %}
 <form class="panel stack form-panel answer-sheet" method="post" id="student-answer-form">
   {% csrf_token %}{{ form.token }}{{ form.non_field_errors }}
   <div class="field">{{ form.student_name.label_tag }}{{ form.student_name }}{{ form.student_name.errors }}</div>

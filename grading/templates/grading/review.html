@@ -7,7 +7,7 @@
     <h1>{{ exam.title }}</h1>
     <p class="meta">{{ exam.classroom }} · {{ exam.question_count }}문항</p>
   </div>
-  <span class="badge draft">초안</span>
+  <span class="badge {{ exam.status }}">{{ exam.get_status_display }}</span>
 </header>
 <div class="review-layout">
 <aside class="imports section-stack" aria-label="시험 자료">
@@ -26,13 +26,18 @@
   <form method="post" class="stack" id="review-form" data-question-count="{{ exam.question_count }}">
     {% csrf_token %}
     {{ form.version }}{{ form.version.errors }}{{ form.non_field_errors }}
+    <div class="field">{{ form.title.label_tag }}{{ form.title }}{{ form.title.errors }}</div>
     <div class="stack review-count">
       <div class="actions">
         {{ form.question_count.label_tag }}{{ form.question_count }}
-        <button class="button secondary" type="submit" name="action" value="resize">문항 수 적용</button>
+        {% if not form.has_submissions %}<button class="button secondary" type="submit" name="action" value="resize">문항 수 적용</button>{% endif %}
       </div>
       {{ form.question_count.errors }}
-      <p class="muted">문항 수를 적용하면 현재 검수 내용도 초안에 저장됩니다.</p>
+      {% if form.has_submissions %}
+      <p class="muted">제출된 답안이 있어 문항 수는 고정됩니다. 정답·단원을 수정하면 기존 답안을 다시 채점합니다.</p>
+      {% else %}
+      <p class="muted">문항 수를 바꾸면 초안으로 저장됩니다. 검수를 마친 뒤 세션을 열어 주세요.</p>
+      {% endif %}
     </div>
     <div class="review-grid review-labels" aria-hidden="true"><span>번호</span><span>정답</span><span>단원</span></div>
     {% for number, answer, unit, new_unit in form.rows %}
@@ -48,8 +53,10 @@
     </div>
     {% endfor %}
     <div class="actions form-actions">
-      <button class="button secondary" type="submit" name="action" value="save" formnovalidate>초안 저장</button>
-      <button class="button" type="submit" name="action" value="publish">세션 열기</button>
+      <a class="button secondary" href="{% url 'delete-exam' exam.pk %}">세션 삭제</a>
+      <button class="button secondary" type="submit" name="action" value="save" formnovalidate>{% if exam.status == 'draft' %}초안 저장{% else %}변경 사항 저장{% endif %}</button>
+      {% if exam.status == 'draft' %}<button class="button" type="submit" name="action" value="publish">세션 열기</button>
+      {% else %}<a class="button" href="{% url 'exam-results' exam.pk %}">결과로 돌아가기</a>{% endif %}
     </div>
   </form>
 </section>

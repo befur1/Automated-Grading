@@ -1,0 +1,10 @@
+{% extends 'grading/base.html' %}
+{% block title %}세션 상태 확인 · 과학 채점{% endblock %}
+{% block page_class %}narrow{% endblock %}
+{% block content %}
+<section class="panel stack">
+  <h1>세션 상태를 확인해 주세요</h1>
+  <p role="alert">{{ error }}</p>
+  <a class="button" href="{% url 'exam-results' exam.pk %}">시험으로 돌아가기</a>
+</section>
+{% endblock %}

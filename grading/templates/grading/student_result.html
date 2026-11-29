@@ -18,4 +18,9 @@
     {% endfor %}
   </ol>
 </section>
+<section class="panel stack result-link-panel">
+  {% include 'grading/result_link.html' %}
+  <p class="muted">이 링크를 저장하면 다른 기기에서도 결과를 다시 볼 수 있어요. 링크를 가진 사람은 이 결과를 볼 수 있습니다.</p>
+  <a href="{% url 'student-exam' exam.public_id %}">시험 화면으로 돌아가기</a>
+</section>
 {% endblock %}

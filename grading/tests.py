@@ -294,9 +294,9 @@ class GradingWorkflowTests(TestCase):
 
         self.publish(exam, ["3", "13", "1", "4"], [unit] * 4)
         self.assertContains(self.submit(exam, self.students[0], ["3", "31", "1", "4"]), "오답 0개")
-        self.assertRedirects(
+        self.assertContains(
             self.staff.post(review, {"version": exam.review_version, "action": "resize", "question_count": 3}),
-            reverse("exam-results", args=[exam.pk]),
+            "제출된 답안이 있으면 문항 수를 변경할 수 없습니다.",
         )
         self.assertEqual(Exam.objects.get(pk=exam.pk).question_count, 4)
 
@@ -341,7 +341,7 @@ class GradingWorkflowTests(TestCase):
         self.assertContains(browser.post(student_url(exam), payload), "오답 2개")
         self.assertEqual(Submission.objects.count(), 1)
         review_response = self.staff.get(reverse("review-exam", args=[exam.pk]))
-        self.assertRedirects(review_response, reverse("exam-results", args=[exam.pk]))
+        self.assertContains(review_response, "변경 사항 저장")
 
     def test_student_submits_five_answers_per_field_and_a_short_final_group(self):
         exam = self.publish(self.create_draft(12), list("123453412354"))
@@ -367,6 +367,133 @@ class GradingWorkflowTests(TestCase):
         result = browser.post(url, payload)
         self.assertContains(result, "오답 1개")
         self.assertEqual(result.context["results"], [(n, n != 12) for n in range(1, 13)])
+
+    def test_open_exam_can_be_edited_and_existing_answers_are_regraded(self):
+        exam = self.publish(self.create_draft(2), ["1", "2"])
+        browser = Client()
+        old_payload = student_payload(browser, exam, self.students[1], ["1", "2"])
+        result = self.submit(exam, self.students[0], ["1", "2"])
+        result_url = result.context["result_url"]
+        review = reverse("review-exam", args=[exam.pk])
+        payload = {
+            "version": exam.review_version, "action": "save", "title": "수정한 시험",
+            "answer_1": "3", "unit_1": self.units[1].pk,
+            "answer_2": "2", "unit_2": self.units[0].pk,
+        }
+        self.assertRedirects(self.staff.post(review, payload), review)
+        exam.refresh_from_db()
+        self.assertEqual((exam.title, exam.status), ("수정한 시험", Exam.Status.OPEN))
+        submission = Submission.objects.get(student=self.students[0], exam=exam)
+        self.assertEqual(submission.wrong_count, 1)
+        self.assertEqual(list(submission.results.values_list("is_correct", flat=True)), [False, True])
+        self.assertEqual(self.staff.post(review, payload).status_code, 409)
+        stats = self.staff.get(reverse("exam-results", args=[exam.pk]))
+        self.assertEqual((stats.context["average_wrong"], stats.context["median_wrong"]), (1, 1))
+        self.assertContains(Client().get(result_url), "오답 1개")
+        detail = self.staff.get(reverse("student-detail", args=[self.students[0].pk]))
+        self.assertEqual(detail.context["units"][0]["question__unit__name"], self.units[1].name)
+        self.assertEqual(detail.context["units"][0]["wrong"], 1)
+        self.assertContains(browser.post(student_url(exam), old_payload), "시험 내용이 변경", status_code=409)
+        resized = dict(payload, version=exam.review_version, action="resize", question_count=3)
+        self.assertContains(self.staff.post(review, resized), "문항 수를 변경할 수 없습니다.")
+        self.assertEqual(Exam.objects.get(pk=exam.pk).question_count, 2)
+
+        self.staff.post(reverse("close-exam", args=[exam.pk]))
+        payload.update(version=exam.review_version, answer_1="1")
+        self.assertRedirects(self.staff.post(review, payload), review)
+        exam.refresh_from_db()
+        self.assertEqual(exam.status, Exam.Status.CLOSED)
+        self.assertContains(Client().get(result_url), "오답 0개")
+
+    def test_empty_exam_can_be_resized_and_closed_exam_reopens_only_without_submissions(self):
+        exam = self.publish(self.create_draft(1), ["1"])
+        review = reverse("review-exam", args=[exam.pk])
+        self.assertRedirects(self.staff.post(review, {
+            "version": exam.review_version, "action": "resize", "question_count": 2,
+        }), review)
+        exam.refresh_from_db()
+        self.assertEqual((exam.question_count, exam.status), (2, Exam.Status.DRAFT))
+        self.assertEqual(Client().get(student_url(exam)).status_code, 404)
+        self.publish(exam, ["1", "2"])
+        self.staff.post(reverse("close-exam", args=[exam.pk]))
+        reopen = reverse("reopen-exam", args=[exam.pk])
+        self.assertContains(self.staff.get(reverse("exam-results", args=[exam.pk])), "접수 재개")
+        self.assertEqual(self.staff.get(reopen).status_code, 405)
+        self.assertRedirects(
+            self.staff.post(reopen, {"version": exam.review_version}),
+            reverse("exam-results", args=[exam.pk]),
+        )
+        exam.refresh_from_db()
+        self.assertEqual(exam.status, Exam.Status.OPEN)
+        self.assertIsNone(exam.closed_at)
+        self.submit(exam, self.students[0], ["1", "2"])
+        self.staff.post(reverse("close-exam", args=[exam.pk]))
+        self.assertEqual(self.staff.post(reopen, {"version": exam.review_version}).status_code, 409)
+        self.assertEqual(Exam.objects.get(pk=exam.pk).status, Exam.Status.CLOSED)
+        untouched = self.publish(self.create_draft(1), ["1"])
+        unchanged_size = reverse("review-exam", args=[untouched.pk])
+        self.assertRedirects(self.staff.post(unchanged_size, {
+            "version": untouched.review_version, "action": "resize", "question_count": 1,
+            "answer_1": "", "unit_1": "",
+        }), unchanged_size)
+        untouched.refresh_from_db()
+        self.assertEqual(untouched.status, Exam.Status.DRAFT)
+
+    def test_exam_deletion_checks_confirmation_and_removes_only_its_results(self):
+        exam = self.publish(self.create_draft(1), ["1"])
+        other = self.publish(self.create_draft(1, "유지할 시험"), ["1"])
+        delete = reverse("delete-exam", args=[exam.pk])
+        confirmation = self.staff.get(delete)
+        self.assertContains(confirmation, "답안 0명분")
+        self.assertTrue(Exam.objects.filter(pk=exam.pk).exists())
+        payload = {"version": exam.review_version, "submission_count": 0}
+        result = self.submit(exam, self.students[0], ["2"])
+        self.submit(other, self.students[0], ["1"])
+        self.assertEqual(self.staff.post(delete, payload).status_code, 409)
+        self.assertEqual(Client().post(delete, payload).status_code, 302)
+        unauthorized = Client()
+        user = get_user_model().objects.create_user("unprivileged-session", is_staff=True)
+        unauthorized.force_login(user)
+        self.assertEqual(unauthorized.post(delete, payload).status_code, 403)
+        self.assertRedirects(self.staff.post(delete, dict(payload, submission_count=1)), reverse("dashboard"))
+        self.assertFalse(Exam.objects.filter(pk=exam.pk).exists())
+        self.assertFalse(Question.objects.filter(exam_id=exam.pk).exists())
+        self.assertFalse(Submission.objects.filter(exam_id=exam.pk).exists())
+        self.assertEqual(Submission.objects.count(), 1)
+        self.assertEqual(other.questions.count(), 1)
+        self.assertEqual(Client().get(result.context["result_url"]).status_code, 404)
+        self.assertEqual(Client().get(student_url(exam)).status_code, 404)
+        history = self.staff.get(reverse("student-detail", args=[self.students[0].pk]))
+        self.assertEqual(list(history.context["submissions"].values_list("exam_id", flat=True)), [other.pk])
+        self.assertEqual(history.context["units"][0]["total"], 1)
+        draft = self.create_draft(2)
+        self.assertRedirects(self.staff.post(reverse("delete-exam", args=[draft.pk]), {
+            "version": draft.review_version, "submission_count": 0,
+        }), reverse("dashboard"))
+        self.assertFalse(Question.objects.filter(exam_id=draft.pk).exists())
+
+    def test_student_can_revisit_results_in_browser_and_with_private_link_after_closing(self):
+        exam = self.publish(self.create_draft(2), ["1", "2"])
+        browser = Client()
+        payload = student_payload(browser, exam, self.students[0], ["1", "3"])
+        submitted = browser.post(student_url(exam), payload)
+        result_url = submitted.context["result_url"]
+        self.assertContains(browser.get(student_url(exam)), "제출한 결과 다시 보기")
+        other_browser = Client()
+        self.assertNotContains(other_browser.get(student_url(exam)), "제출한 결과 다시 보기")
+        self.staff.post(reverse("close-exam", args=[exam.pk]))
+        self.assertContains(browser.get(student_url(exam)), "제출한 결과 다시 보기")
+        result = other_browser.get(result_url)
+        self.assertContains(result, "오답 1개")
+        self.assertNotContains(result, self.students[0].name)
+        self.assertNotContains(result, self.units[0].name)
+        self.assertIn("no-store", result["Cache-Control"])
+        self.assertContains(other_browser.get(student_url(exam)), "제출한 결과 다시 보기")
+        self.assertEqual(other_browser.get(result_url + "x").status_code, 404)
+        submission = Submission.objects.get(exam=exam)
+        staff_result = self.staff.get(reverse("submission-detail", args=[exam.pk, submission.pk]))
+        self.assertContains(staff_result, "결과 링크 복사")
+        self.assertContains(Client().get(staff_result.context["result_url"]), "오답 1개")
 
     def test_session_averages_medians_and_student_history(self):
         exam = self.publish(self.create_draft(9), ["1"] * 9, [self.units[0]] * 4 + [self.units[1]] * 5)
@@ -405,6 +532,56 @@ class GradingWorkflowTests(TestCase):
 
 
 class ConcurrentSubmissionTests(TransactionTestCase):
+    def test_exam_edits_and_deletion_serialize_with_student_submission(self):
+        classroom, units, students = create_roster(1)
+        assistant = get_user_model().objects.create_superuser("session-race", email="session-race@example.test")
+
+        for action in ("edit", "delete"):
+            with self.subTest(action=action):
+                exam = Exam.objects.create(
+                    classroom=classroom, title="세션 변경 동시 제출", question_count=1, status=Exam.Status.OPEN,
+                )
+                Question.objects.create(exam=exam, number=1, answer="1", unit=units[0])
+                browser = Client()
+                answers = student_payload(browser, exam, students[0], ["1"])
+                staff = Client()
+                staff.force_login(assistant)
+                if action == "edit":
+                    url = reverse("review-exam", args=[exam.pk])
+                    change = {"version": 0, "action": "save", "answer_1": "2", "unit_1": units[0].pk}
+                else:
+                    url = reverse("delete-exam", args=[exam.pk])
+                    change = {"version": 0, "submission_count": 0}
+                barrier = Barrier(2, timeout=10)
+
+                def post(attempt):
+                    client, target, payload = attempt
+                    try:
+                        barrier.wait()
+                        return client.post(target, payload).status_code
+                    finally:
+                        connections.close_all()
+
+                with ThreadPoolExecutor(max_workers=2) as workers:
+                    staff_status, student_status = list(workers.map(post, [
+                        (staff, url, change), (browser, student_url(exam), answers),
+                    ]))
+
+                if action == "edit":
+                    self.assertEqual(staff_status, 302)
+                    self.assertIn(student_status, (200, 409))
+                    self.assertEqual(Question.objects.get(exam=exam).answer, "2")
+                    for submission in exam.submissions.all():
+                        self.assertEqual(submission.wrong_count, 1)
+                        self.assertFalse(submission.results.get().is_correct)
+                elif staff_status == 302:
+                    self.assertEqual(student_status, 404)
+                    self.assertFalse(Exam.objects.filter(pk=exam.pk).exists())
+                    self.assertFalse(Submission.objects.filter(exam_id=exam.pk).exists())
+                else:
+                    self.assertEqual((staff_status, student_status), (409, 200))
+                    self.assertEqual(exam.submissions.count(), 1)
+
     def test_one_class_can_submit_at_once_and_duplicates_stay_single(self):
         classroom, units, students = create_roster(24)
         exam = Exam.objects.create(

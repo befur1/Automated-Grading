@@ -11,19 +11,23 @@
 <section class="panel list-panel">
 <div class="table-wrap">
 <table>
-  <thead><tr><th scope="col">문항</th><th scope="col">제출 답</th><th scope="col">정답</th><th scope="col">단원</th><th scope="col">결과</th></tr></thead>
+  <thead><tr><th scope="col">문항</th><th scope="col">결과</th><th scope="col">제출 답</th><th scope="col">정답</th><th scope="col">단원</th></tr></thead>
   <tbody>
   {% for result in results %}
   <tr>
     <th scope="row">{{ result.question.number }}</th>
+    <td>{% if result.is_correct %}<span class="outcome correct" aria-label="정답">O</span>{% else %}<span class="outcome wrong" aria-label="오답">X</span>{% endif %}</td>
     <td>{% if result.response == '0' %}미응답{% else %}{{ result.response }}{% endif %}</td>
     <td>{{ result.question.answer }}</td>
     <td>{{ result.question.unit.name }}</td>
-    <td>{% if result.is_correct %}<span class="outcome correct" aria-label="정답">O</span>{% else %}<span class="outcome wrong" aria-label="오답">X</span>{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
+</section>
+<section class="panel stack result-link-panel">
+  <h2>학생에게 결과 전달</h2>
+  {% include 'grading/result_link.html' %}
 </section>
 {% endblock %}

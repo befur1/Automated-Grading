@@ -436,6 +436,8 @@ tbody tr:last-child > * { border-bottom: 0; }
 .share h2 { margin: 0; }
 .share .button { width: 100%; }
 .share [data-copy-status]:empty { display: none; }
+.result-link-panel { margin-top: 16px; }
+.remembered-result { margin-bottom: 16px; }
 
 .paste-input { resize: vertical; border-style: dashed; background: var(--input-hover); }
 .import-status, .warnings { margin: 0; font-size: .85rem; }
