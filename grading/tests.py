@@ -162,6 +162,27 @@ class GradingWorkflowTests(TestCase):
         self.assertEqual(page.context["activity_count"], 2)
         self.assertEqual([point["total"] for point in page.context["activity"]], [1, 0, 0, 0, 0, 0, 1])
 
+    def test_dashboard_sorts_exams_by_registration_date_and_preserves_status_filter(self):
+        recent = self.publish(self.create_draft(1, "최근 시험"), ["1"])
+        draft = self.create_draft(1, "초안 시험")
+        older = self.publish(self.create_draft(1, "이전 시험"), ["1"])
+        Exam.objects.filter(pk=older.pk).update(created_at=recent.created_at - timedelta(days=1))
+        dashboard = reverse("dashboard")
+
+        newest = self.staff.get(dashboard)
+        self.assertEqual(newest.context["exams"], [draft, recent, older])
+        self.assertContains(newest, 'aria-sort="descending"')
+        self.assertContains(newest, 'href="?sort=oldest#exam-list"')
+
+        filtered = self.staff.get(dashboard, {"status": "open"})
+        self.assertContains(filtered, 'href="?status=open&amp;sort=oldest#exam-list"')
+        oldest = self.staff.get(dashboard, {"status": "open", "sort": "oldest"})
+        self.assertEqual(oldest.context["exams"], [older, recent])
+        self.assertContains(oldest, 'aria-sort="ascending"')
+        self.assertContains(oldest, 'href="?status=open&amp;sort=newest#exam-list"')
+        self.assertContains(oldest, 'href="?status=draft&amp;sort=oldest#exam-list"')
+        self.assertContains(oldest, 'href="?sort=oldest#exam-list"')
+
     @override_settings(GEMINI_API_KEY="integration-fixture-key")
     def test_upload_checks_merge_with_manual_review_and_prevent_stale_save(self):
         exam = self.create_draft(4)

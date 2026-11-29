@@ -54,10 +54,14 @@ def healthcheck(request):
 def dashboard(request):
     all_exams = list(Exam.objects.select_related("classroom__grade").annotate(
         participant_count=Count("submissions")
-    ))
+    ).order_by("-created_at", "-pk"))
     selected_status = request.GET.get("status")
     if selected_status not in Exam.Status.values:
         selected_status = ""
+    selected_sort = "oldest" if request.GET.get("sort") == "oldest" else "newest"
+    exams = [exam for exam in all_exams if not selected_status or exam.status == selected_status]
+    if selected_sort == "oldest":
+        exams.reverse()
     open_exams = [exam for exam in all_exams if exam.status == Exam.Status.OPEN]
     drafts = [exam for exam in all_exams if exam.status == Exam.Status.DRAFT]
 
@@ -76,7 +80,7 @@ def dashboard(request):
         activity.append({"day": day, "total": count, "height": 100 * count // peak})
 
     return render(request, "grading/dashboard.html", {
-        "exams": [exam for exam in all_exams if not selected_status or exam.status == selected_status],
+        "exams": exams,
         "exam_count": len(all_exams),
         "open_count": len(open_exams),
         "draft_count": len(drafts),
@@ -85,6 +89,8 @@ def dashboard(request):
         "drafts": drafts[:4],
         "status_choices": [("", "전체"), *Exam.Status.choices],
         "selected_status": selected_status,
+        "selected_sort": selected_sort,
+        "next_sort": "newest" if selected_sort == "oldest" else "oldest",
         "activity": activity,
         "activity_count": sum(counts.values()),
         "today": end,
