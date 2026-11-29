@@ -58,12 +58,10 @@
     <section class="panel">
       <h2>답안 접수</h2>
       <p class="muted">마감{% if exam.closed_at %} · {{ exam.closed_at|date:'Y.m.d H:i' }}{% endif %}</p>
-      {% if not entries %}
       <form method="post" action="{% url 'reopen-exam' exam.pk %}">
         {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
         <button class="button" type="submit">접수 재개</button>
       </form>
-      {% else %}<p class="muted">제출 인원이 0명인 세션만 재개할 수 있습니다.</p>{% endif %}
     </section>
     {% endif %}
   </aside>
