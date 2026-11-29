@@ -405,7 +405,7 @@ class GradingWorkflowTests(TestCase):
         self.assertEqual(exam.status, Exam.Status.CLOSED)
         self.assertContains(Client().get(result_url), "오답 0개")
 
-    def test_empty_exam_can_be_resized_and_closed_exam_reopens_only_without_submissions(self):
+    def test_empty_exam_can_be_resized_and_closed_exam_reopened(self):
         exam = self.publish(self.create_draft(1), ["1"])
         review = reverse("review-exam", args=[exam.pk])
         self.assertRedirects(self.staff.post(review, {
@@ -426,10 +426,6 @@ class GradingWorkflowTests(TestCase):
         exam.refresh_from_db()
         self.assertEqual(exam.status, Exam.Status.OPEN)
         self.assertIsNone(exam.closed_at)
-        self.submit(exam, self.students[0], ["1", "2"])
-        self.staff.post(reverse("close-exam", args=[exam.pk]))
-        self.assertEqual(self.staff.post(reopen, {"version": exam.review_version}).status_code, 409)
-        self.assertEqual(Exam.objects.get(pk=exam.pk).status, Exam.Status.CLOSED)
         untouched = self.publish(self.create_draft(1), ["1"])
         unchanged_size = reverse("review-exam", args=[untouched.pk])
         self.assertRedirects(self.staff.post(unchanged_size, {
@@ -438,6 +434,25 @@ class GradingWorkflowTests(TestCase):
         }), unchanged_size)
         untouched.refresh_from_db()
         self.assertEqual(untouched.status, Exam.Status.DRAFT)
+
+    def test_reopening_exam_preserves_results_and_accepts_new_submissions(self):
+        exam = self.publish(self.create_draft(2), ["1", "2"])
+        result_url = self.submit(exam, self.students[0], ["1", "3"]).context["result_url"]
+        results = reverse("exam-results", args=[exam.pk])
+        self.assertRedirects(self.staff.post(reverse("close-exam", args=[exam.pk])), results)
+        self.assertContains(self.staff.get(results), "접수 재개")
+        self.assertRedirects(self.staff.post(reverse("reopen-exam", args=[exam.pk]), {
+            "version": exam.review_version,
+        }), results)
+
+        self.assertContains(Client().get(result_url), "오답 1개")
+        browser = Client()
+        duplicate = student_payload(browser, exam, self.students[0], ["1", "2"])
+        self.assertContains(browser.post(student_url(exam), duplicate), "이미 제출된 답안", status_code=409)
+        self.submit(exam, self.students[1], ["1", "2"])
+        self.assertEqual(set(exam.submissions.values_list("student_id", "wrong_count")), {
+            (self.students[0].pk, 1), (self.students[1].pk, 0),
+        })
 
     def test_exam_deletion_checks_confirmation_and_removes_only_its_results(self):
         exam = self.publish(self.create_draft(1), ["1"])

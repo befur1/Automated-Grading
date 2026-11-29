@@ -206,10 +206,10 @@ def reopen_exam(request, pk):
         exam = get_object_or_404(Exam.objects.select_for_update(), pk=pk)
         if (
             not form.is_valid() or form.cleaned_data["version"] != exam.review_version
-            or exam.status != Exam.Status.CLOSED or exam.submissions.exists()
+            or exam.status != Exam.Status.CLOSED
         ):
             return render(request, "grading/session_error.html", {
-                "exam": exam, "error": "제출자가 0명인 마감 세션만 재개할 수 있습니다. 시험 상태를 다시 확인해 주세요.",
+                "exam": exam, "error": "마감된 세션만 재개할 수 있습니다. 시험 상태를 다시 확인해 주세요.",
             }, status=409)
         exam.status = Exam.Status.OPEN
         exam.closed_at = None
