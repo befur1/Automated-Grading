@@ -13,6 +13,7 @@ urlpatterns = [
     path("exams/<int:pk>/reopen/", views.reopen_exam, name="reopen-exam"),
     path("exams/<int:pk>/delete/", views.delete_exam, name="delete-exam"),
     path("exams/<int:pk>/submissions/<int:submission_id>/", views.submission_detail, name="submission-detail"),
+    path("exams/<int:pk>/submissions/<int:submission_id>/delete/", views.delete_submission, name="delete-submission"),
     path("students/", views.student_list, name="student-list"),
     path("students/<int:pk>/", views.student_detail, name="student-detail"),
     path("s/<uuid:public_id>/", views.student_exam, name="student-exam"),

@@ -17,7 +17,7 @@ from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Classroom, Enrollment, Exam, Grade, Question, Student, Submission, Unit
+from .models import Classroom, Enrollment, Exam, Grade, Question, QuestionResult, Student, Submission, Unit
 
 
 def create_roster(count):
@@ -530,6 +530,77 @@ class GradingWorkflowTests(TestCase):
         staff_result = self.staff.get(reverse("submission-detail", args=[exam.pk, submission.pk]))
         self.assertContains(staff_result, "결과 링크 복사")
         self.assertContains(Client().get(staff_result.context["result_url"]), "오답 1개")
+
+    def test_deleting_one_submission_updates_stats_and_allows_a_fresh_submission(self):
+        exam = self.publish(self.create_draft(2), ["1", "2"])
+        student = self.students[0]
+        browser = Client()
+        payload = student_payload(browser, exam, student, ["3", "3"])
+        old_url = browser.post(student_url(exam), payload).context["result_url"]
+        submission = exam.submissions.get(student=student)
+        self.submit(exam, self.students[1], ["1", "2"])
+        other = self.publish(self.create_draft(1, "다른 시험"), ["1"])
+        self.submit(other, student, ["1"])
+        pending_browser = Client()
+        pending = student_payload(pending_browser, exam, self.students[2], ["1", "2"])
+
+        results = reverse("exam-results", args=[exam.pk])
+        delete = reverse("delete-submission", args=[exam.pk, submission.pk])
+        staff_detail = reverse("submission-detail", args=[exam.pk, submission.pk])
+        self.assertContains(self.staff.get(results), f'href="{delete}"')
+        self.assertContains(self.staff.get(staff_detail), f'href="{delete}"')
+        confirmation = self.staff.get(delete)
+        self.assertContains(confirmation, student.name)
+        self.assertContains(confirmation, "오답 2개")
+        self.assertTrue(Submission.objects.filter(pk=submission.pk).exists())
+
+        self.assertRedirects(self.staff.post(delete), results)
+        self.assertFalse(Submission.objects.filter(pk=submission.pk).exists())
+        self.assertFalse(QuestionResult.objects.filter(submission_id=submission.pk).exists())
+        self.assertEqual(exam.questions.count(), 2)
+        page = self.staff.get(results)
+        self.assertEqual([entry.student_id for entry in page.context["entries"]], [self.students[1].pk])
+        self.assertEqual((page.context["average_wrong"], page.context["median_wrong"]), (0, 0))
+        history = self.staff.get(reverse("student-detail", args=[student.pk]))
+        self.assertEqual(list(history.context["submissions"].values_list("exam_id", flat=True)), [other.pk])
+        self.assertEqual([(unit["wrong"], unit["total"]) for unit in history.context["units"]], [(0, 1)])
+
+        self.assertEqual(browser.get(old_url).status_code, 404)
+        self.assertNotContains(browser.get(student_url(exam)), "제출한 결과 다시 보기")
+        self.assertContains(browser.post(student_url(exam), payload), "삭제된 답안의 제출 양식", status_code=409)
+        self.assertContains(pending_browser.post(student_url(exam), pending), "오답 0개")
+        fresh_payload = student_payload(browser, exam, student, ["1", "2"])
+        fresh = browser.post(student_url(exam), fresh_payload)
+        self.assertContains(fresh, "오답 0개")
+        self.assertContains(browser.get(fresh.context["result_url"]), "오답 0개")
+        self.assertEqual(self.staff.post(delete).status_code, 404)
+        self.assertEqual(exam.submissions.get(student=student).wrong_count, 0)
+
+    def test_only_authorized_staff_can_confirm_deleting_a_closed_exam_submission(self):
+        exam = self.publish(self.create_draft(1), ["1"])
+        self.submit(exam, self.students[0], ["2"])
+        submission = exam.submissions.get()
+        self.staff.post(reverse("close-exam", args=[exam.pk]))
+        delete = reverse("delete-submission", args=[exam.pk, submission.pk])
+        self.assertEqual(Client().post(delete).status_code, 302)
+        unprivileged = Client()
+        unprivileged.force_login(get_user_model().objects.create_user("without-delete", is_staff=True))
+        self.assertEqual(unprivileged.post(delete).status_code, 403)
+        other = self.create_draft(1, "다른 시험")
+        self.assertEqual(self.staff.post(reverse("delete-submission", args=[other.pk, submission.pk])).status_code, 404)
+
+        secured_staff = Client(enforce_csrf_checks=True)
+        secured_staff.force_login(self.assistant)
+        page = secured_staff.get(delete)
+        self.assertContains(page, "접수를 재개하세요")
+        self.assertEqual(secured_staff.post(delete).status_code, 403)
+        self.assertTrue(Submission.objects.filter(pk=submission.pk).exists())
+        self.assertRedirects(secured_staff.post(delete, {
+            "csrfmiddlewaretoken": secured_staff.cookies["csrftoken"].value,
+        }), reverse("exam-results", args=[exam.pk]))
+        self.assertFalse(exam.submissions.exists())
+        exam.refresh_from_db()
+        self.assertEqual(exam.status, Exam.Status.CLOSED)
 
     def test_session_averages_medians_and_student_history(self):
         exam = self.publish(self.create_draft(9), ["1"] * 9, [self.units[0]] * 4 + [self.units[1]] * 5)

@@ -19,7 +19,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from .extraction import ExtractionError, PROMPTS, extract_rows, parse_pasted_table, prepare_review
 from .forms import ExamForm, ReviewForm, SessionActionForm, SubmissionForm
-from .models import Enrollment, Exam, Question, QuestionResult, Student, Submission
+from .models import Enrollment, Exam, Question, QuestionResult, RevokedSubmissionToken, Student, Submission
 from .services import (
     ReviewConflict,
     SubmissionError,
@@ -302,6 +302,25 @@ def submission_detail(request, pk, submission_id):
     })
 
 
+@staff_only
+@require_http_methods(["GET", "POST"])
+def delete_submission(request, pk, submission_id):
+    if request.method == "POST":
+        with transaction.atomic():
+            exam = get_object_or_404(Exam.objects.select_for_update(), pk=pk)
+            submission = get_object_or_404(exam.submissions, pk=submission_id)
+            RevokedSubmissionToken.objects.create(exam=exam, request_id=submission.request_id)
+            submission.results.all().delete()
+            submission.delete()
+        messages.success(request, "답안 제출 기록을 삭제했습니다.")
+        return redirect("exam-results", pk=pk)
+
+    submission = get_object_or_404(
+        Submission.objects.select_related("exam__classroom__grade"), exam_id=pk, pk=submission_id,
+    )
+    return render(request, "grading/delete_submission.html", {"submission": submission})
+
+
 @never_cache
 @require_http_methods(["GET", "POST"])
 def student_exam(request, public_id):
@@ -309,7 +328,10 @@ def student_exam(request, public_id):
     if exam.status == Exam.Status.DRAFT:
         raise Http404
     remembered = request.session.get("grading_results", {}).get(str(exam.public_id))
-    result_url = reverse("student-result", args=[remembered]) if remembered else None
+    previous = find_result_submission(remembered) if remembered else None
+    result_url = None
+    if previous and previous.exam_id == exam.pk:
+        result_url = reverse("student-result", args=[remembered])
     if request.method == "GET":
         if exam.status == Exam.Status.CLOSED:
             return render(request, "grading/student_closed.html", {"exam": exam, "result_url": result_url})
@@ -348,16 +370,20 @@ def student_exam(request, public_id):
 @never_cache
 @require_GET
 def student_result(request, token):
+    submission = find_result_submission(token)
+    if submission is None:
+        raise Http404
+    return render_student_result(request, submission, token)
+
+
+def find_result_submission(token):
     try:
         data = signing.loads(token, salt=RESULT_SALT)
         submission_id = int(data["submission"])
         request_id = UUID(data["request"])
     except (signing.BadSignature, KeyError, TypeError, ValueError):
-        raise Http404
-    submission = get_object_or_404(
-        Submission.objects.select_related("exam"), pk=submission_id, request_id=request_id,
-    )
-    return render_student_result(request, submission, token)
+        return None
+    return Submission.objects.select_related("exam").filter(pk=submission_id, request_id=request_id).first()
 
 
 def render_student_result(request, submission, token):
