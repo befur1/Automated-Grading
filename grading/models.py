@@ -190,6 +190,11 @@ class Submission(models.Model):
         ]
 
 
+class RevokedSubmissionToken(models.Model):
+    request_id = models.UUIDField(primary_key=True, editable=False)
+    exam = models.ForeignKey(Exam, models.CASCADE)
+
+
 class QuestionResult(models.Model):
     submission = models.ForeignKey(Submission, models.PROTECT, related_name="results")
     question = models.ForeignKey(Question, models.PROTECT)

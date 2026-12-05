@@ -48,7 +48,7 @@
         {% if exam_count %}
         <nav class="segmented" aria-label="시험 상태 필터">
           {% for value, label in status_choices %}
-          <a href="{% if value %}?status={{ value }}{% else %}{% url 'dashboard' %}{% endif %}#exam-list"{% if selected_status == value %} aria-current="true"{% endif %}>{{ label }}</a>
+          <a href="{% querystring status=value|default:None sort=selected_sort %}#exam-list"{% if selected_status == value %} aria-current="true"{% endif %}>{{ label }}</a>
           {% endfor %}
         </nav>
         {% endif %}
@@ -56,7 +56,19 @@
       {% if exams %}
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">시험지명</th><th scope="col">상태</th><th scope="col" class="numeric">제출 인원</th><th scope="col" class="numeric">등록일</th></tr></thead>
+          <thead>
+            <tr>
+              <th scope="col">시험지명</th>
+              <th scope="col">상태</th>
+              <th scope="col" class="numeric">제출 인원</th>
+              <th scope="col" class="numeric" aria-sort="{% if selected_sort == 'oldest' %}ascending{% else %}descending{% endif %}">
+                <a href="{% querystring status=selected_status|default:None sort=next_sort %}#exam-list"
+                   aria-label="등록일 {% if next_sort == 'oldest' %}오래된순{% else %}최신순{% endif %}으로 정렬">
+                  등록일 <span aria-hidden="true">{% if selected_sort == 'oldest' %}↑{% else %}↓{% endif %}</span>
+                </a>
+              </th>
+            </tr>
+          </thead>
           <tbody>
             {% for exam in exams %}
             <tr>

@@ -7,6 +7,7 @@
     <h1>{{ submission.exam.title }}</h1>
     <p class="meta"><a href="{% url 'student-detail' submission.student_id %}">{{ submission.submitted_name }}</a> · 오답 {{ submission.wrong_count }}개 / {{ submission.exam.question_count }}문항</p>
   </div>
+  <a class="button secondary" href="{% url 'delete-submission' submission.exam_id submission.pk %}">제출 기록 삭제</a>
 </header>
 <section class="panel list-panel">
 <div class="table-wrap">

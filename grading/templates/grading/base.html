@@ -18,7 +18,7 @@
       <a class="brand" href="{% url 'dashboard' %}"><span class="brand-mark" aria-hidden="true">✓</span>과학 채점</a>
       {% with page=request.resolver_match.url_name %}
       <nav class="topbar-nav" aria-label="조교 메뉴">
-        <a href="{% url 'dashboard' %}" {% if page == 'dashboard' %}aria-current="page"{% elif page == 'new-exam' or page == 'review-exam' or page == 'exam-results' or page == 'submission-detail' %}aria-current="location"{% endif %}>시험</a>
+        <a href="{% url 'dashboard' %}" {% if page == 'dashboard' %}aria-current="page"{% elif page == 'new-exam' or page == 'review-exam' or page == 'exam-results' or page == 'submission-detail' or page == 'delete-submission' %}aria-current="location"{% endif %}>시험</a>
         <a href="{% url 'student-list' %}" {% if page == 'student-list' %}aria-current="page"{% elif page == 'student-detail' %}aria-current="location"{% endif %}>학생</a>
         <a href="{% url 'admin:index' %}">학원 정보</a>
       </nav>

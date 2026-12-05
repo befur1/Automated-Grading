@@ -6,7 +6,10 @@ from django.db.models import Count, Q
 from django.utils import timezone
 
 from .forms import NEW_UNIT
-from .models import Enrollment, Exam, Question, QuestionResult, Submission, Unit, normalize_name, normalize_unit
+from .models import (
+    Enrollment, Exam, Question, QuestionResult, RevokedSubmissionToken, Submission, Unit, normalize_name,
+    normalize_unit,
+)
 
 TOKEN_SALT = "grading.submission"
 TOKEN_AGE_SECONDS = 24 * 3600
@@ -134,6 +137,8 @@ def submit_answers(exam_id, request_id, student_name, answers, *, expected_versi
         raise SubmissionError("답안 접수가 마감되었습니다.")
     if expected_version is not None and exam.review_version != expected_version:
         raise SubmissionError("시험 내용이 변경되었습니다. 새로고침 후 답안을 확인해 주세요.")
+    if RevokedSubmissionToken.objects.filter(pk=request_id).exists():
+        raise SubmissionError("삭제된 답안의 제출 양식입니다. 시험 링크를 새로 열고 다시 제출해 주세요.")
 
     enrollment = Enrollment.objects.filter(
         classroom_id=exam.classroom_id, normalized_name=normalize_name(student_name), active=True

@@ -20,14 +20,19 @@
       {% if entries %}
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">학생</th><th scope="col">제출 시각</th><th scope="col" class="numeric">오답 수</th><th scope="col" class="numeric">채점 내용</th></tr></thead>
+          <thead><tr><th scope="col">학생</th><th scope="col">제출 시각</th><th scope="col" class="numeric">오답 수</th><th scope="col" class="numeric">답안</th></tr></thead>
           <tbody>
           {% for entry in entries %}
           <tr>
             <th scope="row"><a href="{% url 'student-detail' entry.student_id %}">{{ entry.submitted_name }}</a></th>
             <td class="nowrap">{{ entry.submitted_at|date:'m.d H:i' }}</td>
             <td class="numeric">{{ entry.wrong_count }} / {{ exam.question_count }}</td>
-            <td class="numeric"><a href="{% url 'submission-detail' exam.pk entry.pk %}">보기<span class="sr-only"> · {{ entry.submitted_name }}</span></a></td>
+            <td class="numeric">
+              <span class="table-actions">
+                <a href="{% url 'submission-detail' exam.pk entry.pk %}">보기<span class="sr-only"> · {{ entry.submitted_name }}</span></a>
+                <a href="{% url 'delete-submission' exam.pk entry.pk %}">삭제<span class="sr-only"> · {{ entry.submitted_name }}</span></a>
+              </span>
+            </td>
           </tr>
           {% endfor %}
           </tbody>

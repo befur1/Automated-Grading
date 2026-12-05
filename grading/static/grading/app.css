@@ -395,6 +395,7 @@ tbody th a { color: var(--text); text-decoration: none; }
 tbody th a:hover { color: var(--accent); text-decoration: underline; }
 tbody tr:last-child > * { border-bottom: 0; }
 .numeric { text-align: right; }
+.table-actions { display: inline-flex; gap: 12px; white-space: nowrap; }
 .cell-meta { display: block; margin-top: 2px; color: var(--muted); font-size: .78rem; font-weight: 490; }
 
 .badge {
