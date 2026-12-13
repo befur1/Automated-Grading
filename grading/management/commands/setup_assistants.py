@@ -1,7 +1,17 @@
 from django.contrib.auth.models import Group, Permission
 from django.core.management.base import BaseCommand
 
-ROSTER_MODELS = ["grade", "classroom", "student", "enrollment", "unit"]
+ROSTER_MODELS = [
+    "grade",
+    "classroom",
+    "student",
+    "enrollment",
+    "unit",
+    "dailycheck",
+    "clinicphoto",
+    "noticetemplate",
+    "parentnotice",
+]
 
 
 class Command(BaseCommand):

@@ -1,0 +1,223 @@
+{% extends 'grading/base.html' %}
+{% block title %}학부모 안내문 작성 · 과학 채점{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <h1>학부모 안내문 작성</h1>
+    <p class="meta">기본 템플릿과 일별 출결·숙제·클리닉 기록, 평소 학습태도를 바탕으로 학생별 맞춤 안내문을 작성합니다.</p>
+  </div>
+</header>
+
+<section class="panel notice-filter-panel">
+  <form method="get" class="notice-filter-grid">
+    <div class="field">
+      <label for="filter-classroom">반</label>
+      <select id="filter-classroom" name="classroom" data-auto-submit>
+        <option value="">전체 반</option>
+        {% for classroom in classrooms %}
+        <option value="{{ classroom.pk }}"{% if selected_classroom and selected_classroom.pk == classroom.pk %} selected{% endif %}>{{ classroom }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="filter-student">학생</label>
+      <select id="filter-student" name="student" data-auto-submit>
+        {% if not students %}<option value="">학생 없음</option>{% endif %}
+        {% for student in students %}
+        <option value="{{ student.pk }}"{% if selected_student and selected_student.pk == student.pk %} selected{% endif %}>{{ student.name }}{% if student.school %} ({{ student.school }}){% endif %}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="filter-start">조회 시작일</label>
+      <input id="filter-start" type="date" name="start" value="{{ period_start|date:'Y-m-d' }}">
+    </div>
+    <div class="field">
+      <label for="filter-end">조회 종료일</label>
+      <input id="filter-end" type="date" name="end" value="{{ period_end|date:'Y-m-d' }}">
+    </div>
+    <div class="field">
+      <label for="filter-template">템플릿</label>
+      <select id="filter-template" name="template" data-auto-submit>
+        {% for tpl in templates %}
+        <option value="{{ tpl.pk }}"{% if selected_template.pk == tpl.pk %} selected{% endif %}>{{ tpl.name }}{% if tpl.is_default %} (기본){% endif %}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field filter-submit-field">
+      <button class="button secondary" type="submit">데이터 불러오기</button>
+    </div>
+  </form>
+</section>
+
+{% if selected_student %}
+<div class="detail-layout notice-layout">
+  <div class="section-stack">
+    <section class="panel">
+      <div class="panel-heading">
+        <div>
+          <h2>{{ selected_student.name }} 학부모 안내문</h2>
+          <p class="muted">{{ period_start|date:'Y.m.d' }} ~ {{ period_end|date:'Y.m.d' }} · {{ selected_template.name }}</p>
+        </div>
+        <button type="button" class="button secondary" data-copy="notice-content" data-copy-message="안내문을 클립보드에 복사했습니다.">내용 복사</button>
+      </div>
+
+      <form method="post" class="stack share" id="notice-compose-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="save_notice">
+        <input type="hidden" name="classroom" value="{{ selected_classroom.pk|default:'' }}">
+        <input type="hidden" name="student" value="{{ selected_student.pk }}">
+        <input type="hidden" name="template" value="{{ selected_template.pk }}">
+        <input type="hidden" name="start" value="{{ period_start|date:'Y-m-d' }}">
+        <input type="hidden" name="end" value="{{ period_end|date:'Y-m-d' }}">
+
+        <div class="field">
+          <label for="notice-title">안내문 제목</label>
+          <input id="notice-title" type="text" name="title" value="{{ draft_title }}" maxlength="150" required>
+        </div>
+
+        <div class="field">
+          <label for="notice-content">안내문 내용 (자유롭게 수정 가능)</label>
+          <textarea id="notice-content" name="content" rows="16" required>{{ draft_content }}</textarea>
+        </div>
+
+        <p class="muted" role="status" data-copy-status></p>
+        <p class="import-status" role="status" data-polish-status hidden></p>
+
+        <div class="actions form-actions wrap-actions">
+          {% if liner_configured %}
+          <button
+            type="button"
+            class="button secondary"
+            data-polish-notice
+            data-polish-url="{% url 'notice-polish' %}"
+            data-student-name="{{ selected_student.name }}"
+          >Liner AI로 문장 다듬기</button>
+          {% endif %}
+          <button type="button" class="button secondary" data-copy="notice-content" data-copy-message="안내문을 클립보드에 복사했습니다.">복사하기</button>
+          <button class="button" type="submit">안내문 저장</button>
+        </div>
+      </form>
+    </section>
+
+    <details class="panel">
+      <summary>템플릿 수정 / 새 템플릿 만들기</summary>
+      <div class="details-body stack">
+        <div>
+          <p class="muted">아래 변수를 누르면 템플릿 본문에 삽입됩니다. 안내문 작성 시 학생별 데이터로 자동 치환됩니다.</p>
+          <div class="chip-row">
+            {% for token, desc in placeholders %}
+            <button type="button" class="chip" data-insert-target="#template-body-edit" data-insert-text="{{ token }}" title="{{ desc }}">{{ token }} <small>{{ desc }}</small></button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <form method="post" action="{% url 'notice-template-save' %}" class="stack">
+          {% csrf_token %}
+          <input type="hidden" name="template_id" value="{{ selected_template.pk }}">
+          <input type="hidden" name="classroom" value="{{ selected_classroom.pk|default:'' }}">
+          <input type="hidden" name="student" value="{{ selected_student.pk }}">
+          <input type="hidden" name="start" value="{{ period_start|date:'Y-m-d' }}">
+          <input type="hidden" name="end" value="{{ period_end|date:'Y-m-d' }}">
+          <div class="field">
+            <label for="template-name-edit">현재 템플릿 이름</label>
+            <input id="template-name-edit" type="text" name="name" value="{{ selected_template.name }}" maxlength="100" required>
+          </div>
+          <div class="field">
+            <label for="template-body-edit">템플릿 본문</label>
+            <textarea id="template-body-edit" name="body" rows="10" required>{{ selected_template.body }}</textarea>
+          </div>
+          <label class="checkbox-label">
+            <input type="checkbox" name="is_default"{% if selected_template.is_default %} checked{% endif %}>
+            기본 템플릿으로 지정
+          </label>
+          <div class="actions wrap-actions">
+            <button class="button secondary" type="submit">현재 템플릿 저장</button>
+            <button class="button secondary" type="submit" name="template_id" value="">새 이름으로 템플릿 추가</button>
+          </div>
+        </form>
+      </div>
+    </details>
+  </div>
+
+  <aside class="section-stack">
+    <section class="panel stack">
+      <div class="panel-heading">
+        <h2>반영된 학습 데이터</h2>
+        <a href="{% url 'student-detail' selected_student.pk %}" class="muted">학생 상세 ›</a>
+      </div>
+
+      <div class="notice-data-block">
+        <h3>출결 · 숙제 ({{ summary.checks|length }}회)</h3>
+        {% if summary.checks %}
+        <p class="muted">
+          출석 {{ summary.attendance_counts.present }} · 지각 {{ summary.attendance_counts.late }} · 결석 {{ summary.attendance_counts.absent }} · 사유 {{ summary.attendance_counts.excused }}<br>
+          숙제 완료 {{ summary.homework_counts.done }} · 미흡 {{ summary.homework_counts.partial }} · 미제출 {{ summary.homework_counts.missing }}
+        </p>
+        {% else %}
+        <p class="muted">조회 기간 내 일별 체크 기록이 없습니다.</p>
+        {% endif %}
+      </div>
+
+      <div class="notice-data-block">
+        <h3>클리닉 사진</h3>
+        <p class="muted">기간 내 {{ summary.period_photos|length }}장 · 누적 {{ summary.total_clinic_photos }}장</p>
+        {% if summary.period_photos %}
+        <div class="mini-thumbs">
+          {% for photo in summary.period_photos|slice:":4" %}
+          <a href="{% url 'clinic-photo-image' photo.pk %}" target="_blank" rel="noopener noreferrer">
+            <img src="{% url 'clinic-photo-image' photo.pk %}" alt="{{ selected_student.name }} 클리닉 사진" loading="lazy">
+          </a>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="notice-data-block">
+        <h3>평소 학습태도</h3>
+        {% if summary.study_attitude %}
+        <p class="attitude-box">{{ summary.study_attitude }}</p>
+        {% else %}
+        <p class="muted">미등록 · <a href="{% url 'student-detail' selected_student.pk %}#attitude">학습태도 입력하기</a></p>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading">
+        <h2>저장된 안내문 이력</h2>
+        <span class="muted">{{ saved_notices|length }}건</span>
+      </div>
+      {% if saved_notices %}
+      <div class="stack">
+        {% for notice in saved_notices %}
+        <details class="saved-notice-item">
+          <summary>
+            <strong>{{ notice.title }}</strong>
+            <small class="muted">{{ notice.created_at|date:'Y.m.d H:i' }}</small>
+          </summary>
+          <pre class="notice-preview-text" id="saved-notice-{{ notice.pk }}">{{ notice.content }}</pre>
+          <div class="actions saved-notice-actions">
+            <button type="button" class="link-button" data-copy-text="{{ notice.content }}">복사</button>
+            <form method="post" action="{% url 'notice-delete' notice.pk %}" class="inline-form" data-confirm="이 안내문 기록을 삭제할까요?">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button type="submit" class="text-danger-btn">삭제</button>
+            </form>
+          </div>
+        </details>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="muted">아직 저장된 안내문이 없습니다.</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% else %}
+<section class="panel">
+  <p>안내문을 작성할 학생이 없습니다.</p>
+  <p class="muted"><a href="{% url 'classroom-list' %}">반 관리</a>에서 학생을 먼저 등록하세요.</p>
+</section>
+{% endif %}
+{% endblock %}

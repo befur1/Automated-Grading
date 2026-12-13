@@ -1,0 +1,165 @@
+{% extends 'grading/base.html' %}
+{% block title %}{{ classroom }} 일별 체크 · 과학 채점{% endblock %}
+{% block content %}
+<a class="back" href="{% url 'classroom-detail' classroom.pk %}">← {{ classroom }}</a>
+<header class="page-heading">
+  <div>
+    <p class="meta">{{ classroom }} · 일별 출결·지각·숙제·클리닉 사진</p>
+    <h1>{{ check_date|date:'Y년 n월 j일 (D)' }}</h1>
+  </div>
+  <form method="get" action="{% url 'daily-check-index' %}" class="actions daily-switcher">
+    <label for="switch-classroom" class="sr-only">반 선택</label>
+    <select id="switch-classroom" name="classroom" data-auto-submit>
+      {% for item in all_classrooms %}
+      <option value="{{ item.pk }}"{% if item.pk == classroom.pk %} selected{% endif %}>{{ item }}</option>
+      {% endfor %}
+    </select>
+    <label for="switch-date" class="sr-only">날짜 선택</label>
+    <input id="switch-date" type="date" name="date" value="{{ check_date|date:'Y-m-d' }}" data-auto-submit>
+    <button class="button secondary" type="submit">이동</button>
+  </form>
+</header>
+
+<div class="date-toolbar">
+  <div class="actions wrap-actions">
+    <a class="button secondary" href="{% url 'classroom-daily-check' classroom.pk %}?date={{ prev_date|date:'Y-m-d' }}">← 이전 날</a>
+    <a class="button secondary" href="{% url 'classroom-daily-check' classroom.pk %}?date={{ today|date:'Y-m-d' }}">오늘</a>
+    <a class="button secondary" href="{% url 'classroom-daily-check' classroom.pk %}?date={{ next_date|date:'Y-m-d' }}">다음 날 →</a>
+  </div>
+  {% if recent_dates %}
+  <div class="chip-row" aria-label="최근 기록 날짜">
+    <span class="muted">최근 기록:</span>
+    {% for d in recent_dates %}
+    <a class="chip{% if d == check_date %} active{% endif %}" href="{% url 'classroom-daily-check' classroom.pk %}?date={{ d|date:'Y-m-d' }}">{{ d|date:'m/d' }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+{% if rows %}
+<form method="post" enctype="multipart/form-data" class="stack">
+  {% csrf_token %}
+  <input type="hidden" name="date" value="{{ check_date|date:'Y-m-d' }}">
+
+  <section class="panel list-panel">
+    <div class="panel-heading">
+      <div>
+        <h2>학생별 일별 체크</h2>
+        <p class="muted">클리닉 사진은 새로 올릴 때마다 학생별로 누적되며, 학생 명단에서 모아볼 수 있습니다.</p>
+      </div>
+      <button class="button" type="submit">일별 체크 저장</button>
+    </div>
+
+    <div class="daily-list">
+      {% for row in rows %}
+      <div class="daily-row" data-daily-row>
+        <div class="daily-student">
+          <a href="{% url 'student-detail' row.student.pk %}"><strong>{{ row.student.name }}</strong></a>
+          <span class="cell-meta">
+            {% if row.enrollment.submission_name != row.student.name %}{{ row.enrollment.submission_name }} · {% endif %}
+            <a href="{% url 'student-detail' row.student.pk %}#clinic-photos">누적 클리닉 {{ row.total_photo_count }}장</a>
+          </span>
+        </div>
+
+        <div class="daily-fields">
+          <div class="field">
+            <label for="att-{{ row.student.pk }}">출결</label>
+            <div class="attendance-group">
+              <select id="att-{{ row.student.pk }}" name="attendance_{{ row.student.pk }}" data-attendance-select>
+                {% for val, label in attendance_choices %}
+                <option value="{{ val }}"{% if row.attendance == val %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+              <input
+                type="number"
+                name="late_minutes_{{ row.student.pk }}"
+                value="{{ row.late_minutes|default_if_none:'' }}"
+                min="1"
+                max="300"
+                placeholder="지각(분)"
+                aria-label="{{ row.student.name }} 지각 분"
+                class="late-minutes-input"
+                data-late-input
+                {% if row.attendance != 'late' %}hidden{% endif %}
+              >
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="hw-{{ row.student.pk }}">숙제</label>
+            <select id="hw-{{ row.student.pk }}" name="homework_{{ row.student.pk }}">
+              {% for val, label in homework_choices %}
+              <option value="{{ val }}"{% if row.homework == val %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="note-{{ row.student.pk }}">당일 메모</label>
+            <input id="note-{{ row.student.pk }}" type="text" name="note_{{ row.student.pk }}" value="{{ row.note }}" maxlength="255" placeholder="특이사항 (선택)">
+          </div>
+
+          <div class="field daily-photo-field">
+            <label for="photos-{{ row.student.pk }}">클리닉 사진 추가 (누적)</label>
+            <div class="photo-upload-pair">
+              <input id="photos-{{ row.student.pk }}" type="file" name="photos_{{ row.student.pk }}" accept="image/png,image/jpeg,image/webp" multiple>
+              <input type="text" name="photo_caption_{{ row.student.pk }}" maxlength="150" placeholder="사진 메모 (선택)">
+            </div>
+            {% if row.day_photos %}
+            <div class="mini-thumbs">
+              {% for photo in row.day_photos %}
+              <a href="{% url 'clinic-photo-image' photo.pk %}" target="_blank" rel="noopener noreferrer" title="{{ photo.caption|default:photo.filename }}">
+                <img src="{% url 'clinic-photo-image' photo.pk %}" alt="{{ row.student.name }} 클리닉 사진" loading="lazy">
+              </a>
+              {% endfor %}
+              <span class="muted">오늘 {{ row.day_photos|length }}장</span>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="daily-footer">
+      <button class="button" type="submit">일별 체크 저장</button>
+    </div>
+  </section>
+</form>
+
+{% if today_photo_count %}
+<section class="panel daily-photos-section">
+  <div class="panel-heading">
+    <h2>{{ check_date|date:'Y.m.d' }} 등록된 클리닉 사진 ({{ today_photo_count }}장)</h2>
+  </div>
+  <div class="clinic-gallery">
+    {% for row in rows %}
+      {% for photo in row.day_photos %}
+      <article class="clinic-card">
+        <a href="{% url 'clinic-photo-image' photo.pk %}" target="_blank" rel="noopener noreferrer" class="clinic-thumb">
+          <img src="{% url 'clinic-photo-image' photo.pk %}" alt="{{ row.student.name }} 클리닉 사진" loading="lazy">
+        </a>
+        <div class="clinic-card-body">
+          <div class="clinic-card-meta">
+            <strong><a href="{% url 'student-detail' row.student.pk %}#clinic-photos">{{ row.student.name }}</a></strong>
+          </div>
+          {% if photo.caption %}<p class="clinic-caption">{{ photo.caption }}</p>{% endif %}
+          <form method="post" action="{% url 'delete-clinic-photo' photo.pk %}" data-confirm="이 클리닉 사진을 삭제할까요?">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'classroom-daily-check' classroom.pk %}?date={{ check_date|date:'Y-m-d' }}">
+            <button class="text-danger-btn" type="submit">삭제</button>
+          </form>
+        </div>
+      </article>
+      {% endfor %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% else %}
+<section class="panel">
+  <p>이 반에 재원 중인 학생이 없습니다.</p>
+  <p class="muted"><a href="{% url 'classroom-detail' classroom.pk %}">{{ classroom }} 관리 페이지</a>에서 학생을 먼저 등록하세요.</p>
+</section>
+{% endif %}
+{% endblock %}

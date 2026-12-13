@@ -3,47 +3,207 @@
 {% block content %}
 <a class="back" href="{% url 'student-list' %}">← 학생</a>
 <header class="page-heading">
-  <div><h1>{{ student.name }}</h1>{% if student.school %}<p class="meta">{{ student.school }}</p>{% endif %}</div>
+  <div>
+    <h1>{{ student.name }}</h1>
+    <p class="meta">
+      {% if student.school %}{{ student.school }}{% endif %}
+      {% if student.school and enrollments %} · {% endif %}
+      {% for enrollment in enrollments %}<a href="{% url 'classroom-detail' enrollment.classroom_id %}">{{ enrollment.classroom }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
+    </p>
+  </div>
+  <div class="actions">
+    <a class="button" href="{% url 'notice-composer' %}?student={{ student.pk }}{% if enrollments %}&classroom={{ enrollments.0.classroom_id }}{% endif %}">학부모 안내문 작성</a>
+  </div>
 </header>
+
 <div class="detail-layout">
-  <section class="panel list-panel">
-    <div class="panel-heading"><h2>시험 기록</h2></div>
-    {% if submissions %}
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th scope="col">시험지명</th><th scope="col">제출일</th><th scope="col" class="numeric">오답 수</th></tr></thead>
-        <tbody>
-        {% for entry in submissions %}
-        <tr>
-          <th scope="row"><a href="{% url 'submission-detail' entry.exam_id entry.pk %}">{{ entry.exam.title }}</a><span class="cell-meta">{{ entry.exam.classroom }}</span></th>
-          <td class="nowrap">{{ entry.submitted_at|date:'Y.m.d' }}</td>
-          <td class="numeric nowrap">{{ entry.wrong_count }} / {{ entry.exam.question_count }}</td>
-        </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}<p class="panel-empty muted">제출한 시험이 없습니다.</p>{% endif %}
-  </section>
-  <section class="panel">
-    <div class="panel-heading">
-      <h2>단원별 누적</h2>
-      <span class="muted">오답률</span>
-    </div>
-    {% if units %}
-    <ul class="unit-list">
-      {% for unit in units %}
-      <li>
-        <div class="unit-heading">
-          <strong>{{ unit.question__unit__name }}</strong>
-          <span>{{ unit.wrong_rate|floatformat:-1 }}%</span>
+  <div class="section-stack">
+    <section class="panel" id="attitude">
+      <div class="panel-heading">
+        <div>
+          <h2>평소 학습태도</h2>
+          {% if student.study_attitude_updated_at %}
+          <p class="muted">마지막 수정 {{ student.study_attitude_updated_at|date:'Y.m.d H:i' }}</p>
+          {% endif %}
         </div>
-        <progress value="{{ unit.wrong }}" max="{{ unit.total }}" aria-label="{{ unit.question__unit__name }} 오답률"></progress>
-        <small class="muted">오답 {{ unit.wrong }} / 응시 {{ unit.total }}문항</small>
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}<p class="muted">누적된 문항이 없습니다.</p>{% endif %}
-  </section>
+      </div>
+      <form method="post" action="{% url 'student-attitude-update' student.pk %}" class="stack">
+        {% csrf_token %}
+        <div class="chip-row" aria-label="자주 쓰는 표현">
+          <button type="button" class="chip" data-insert-target="#id_study_attitude" data-insert-text="수업 집중도가 높고 필기를 성실히 정리합니다.">+ 수업 집중 우수</button>
+          <button type="button" class="chip" data-insert-target="#id_study_attitude" data-insert-text="모르는 개념을 적극적으로 질문하며 이해하려는 태도가 좋습니다.">+ 질문 적극적</button>
+          <button type="button" class="chip" data-insert-target="#id_study_attitude" data-insert-text="과제 완성도가 꾸준하고 복습 습관이 안정적입니다.">+ 과제·복습 성실</button>
+          <button type="button" class="chip" data-insert-target="#id_study_attitude" data-insert-text="개념 이해는 빠르나 문제 풀이 시 조건 확인과 계산 실수 점검이 필요합니다.">+ 실수 점검 필요</button>
+          <button type="button" class="chip" data-insert-target="#id_study_attitude" data-insert-text="수업 중 집중력 유지와 오답 복습 루틴을 함께 관리하고 있습니다.">+ 복습 루틴 관리</button>
+        </div>
+        <div class="field">
+          <label for="{{ attitude_form.study_attitude.id_for_label }}" class="sr-only">평소 학습태도</label>
+          {{ attitude_form.study_attitude }}
+        </div>
+        <div class="actions form-actions">
+          <button class="button" type="submit">학습태도 저장</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel" id="clinic-photos">
+      <div class="panel-heading">
+        <div>
+          <h2>클리닉 사진</h2>
+          <p class="muted">누적 {{ clinic_photos|length }}장</p>
+        </div>
+      </div>
+      {% if clinic_photos %}
+      <div class="clinic-gallery">
+        {% for photo in clinic_photos %}
+        <article class="clinic-card">
+          <a href="{% url 'clinic-photo-image' photo.pk %}" target="_blank" rel="noopener noreferrer" class="clinic-thumb">
+            <img src="{% url 'clinic-photo-image' photo.pk %}" alt="{{ student.name }} {{ photo.date|date:'Y.m.d' }} 클리닉 사진" loading="lazy">
+          </a>
+          <div class="clinic-card-body">
+            <div class="clinic-card-meta">
+              <strong>{{ photo.date|date:'Y.m.d' }}</strong>
+              {% if photo.classroom %}<span class="muted">{{ photo.classroom }}</span>{% endif %}
+            </div>
+            {% if photo.caption %}<p class="clinic-caption">{{ photo.caption }}</p>{% endif %}
+            <form method="post" action="{% url 'delete-clinic-photo' photo.pk %}" data-confirm="이 클리닉 사진을 삭제할까요?">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{% url 'student-detail' student.pk %}#clinic-photos">
+              <button class="text-danger-btn" type="submit">삭제</button>
+            </form>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="muted">누적된 클리닉 사진이 없습니다.</p>
+      {% endif %}
+
+      <details class="inline-details">
+        <summary>클리닉 사진 직접 추가</summary>
+        <form method="post" action="{% url 'student-upload-clinic-photo' student.pk %}" enctype="multipart/form-data" class="stack details-body">
+          {% csrf_token %}
+          <div class="form-row-2">
+            <div class="field">
+              <label for="clinic-date">날짜</label>
+              <input id="clinic-date" type="date" name="date" value="{{ today|date:'Y-m-d' }}" required>
+            </div>
+            <div class="field">
+              <label for="clinic-classroom">반</label>
+              <select id="clinic-classroom" name="classroom">
+                <option value="">선택 안 함</option>
+                {% for enrollment in enrollments %}
+                <option value="{{ enrollment.classroom_id }}"{% if forloop.first %} selected{% endif %}>{{ enrollment.classroom }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="clinic-caption">메모 (선택)</label>
+            <input id="clinic-caption" type="text" name="caption" maxlength="150" placeholder="예: 오답노트 정리 완료">
+          </div>
+          <div class="field">
+            <label for="clinic-files">사진 선택 (PNG·JPG·WebP, 여러 장 가능)</label>
+            <input id="clinic-files" type="file" name="photos" accept="image/png,image/jpeg,image/webp" multiple required>
+          </div>
+          <button class="button secondary" type="submit">사진 업로드</button>
+        </form>
+      </details>
+    </section>
+
+    <section class="panel list-panel">
+      <div class="panel-heading">
+        <div>
+          <h2>일별 출결·숙제 기록</h2>
+          {% if check_stats.total %}
+          <p class="muted">출석 {{ check_stats.present }} · 지각 {{ check_stats.late }} · 결석 {{ check_stats.absent }} · 숙제 완료 {{ check_stats.hw_done }} / {{ check_stats.total }}회</p>
+          {% endif %}
+        </div>
+      </div>
+      {% if daily_checks %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">날짜</th><th scope="col">반</th><th scope="col">출결</th><th scope="col">숙제</th><th scope="col">메모</th></tr></thead>
+          <tbody>
+            {% for check in daily_checks %}
+            <tr>
+              <td class="nowrap"><a href="{% url 'classroom-daily-check' check.classroom_id %}?date={{ check.date|date:'Y-m-d' }}">{{ check.date|date:'Y.m.d' }}</a></td>
+              <td class="nowrap">{{ check.classroom }}</td>
+              <td class="nowrap">
+                <span class="badge attendance-{{ check.attendance }}">{{ check.get_attendance_display }}{% if check.attendance == 'late' and check.late_minutes %} {{ check.late_minutes }}분{% endif %}</span>
+              </td>
+              <td class="nowrap"><span class="badge homework-{{ check.homework }}">{{ check.get_homework_display }}</span></td>
+              <td>{{ check.note|default:"—" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<p class="panel-empty muted">기록된 일별 출결·숙제 내역이 없습니다.</p>{% endif %}
+    </section>
+
+    <section class="panel list-panel">
+      <div class="panel-heading"><h2>시험 기록</h2></div>
+      {% if submissions %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">시험지명</th><th scope="col">제출일</th><th scope="col" class="numeric">오답 수</th></tr></thead>
+          <tbody>
+          {% for entry in submissions %}
+          <tr>
+            <th scope="row"><a href="{% url 'submission-detail' entry.exam_id entry.pk %}">{{ entry.exam.title }}</a><span class="cell-meta">{{ entry.exam.classroom }}</span></th>
+            <td class="nowrap">{{ entry.submitted_at|date:'Y.m.d' }}</td>
+            <td class="numeric nowrap">{{ entry.wrong_count }} / {{ entry.exam.question_count }}</td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<p class="panel-empty muted">제출한 시험이 없습니다.</p>{% endif %}
+    </section>
+  </div>
+
+  <aside class="section-stack">
+    <section class="panel">
+      <div class="panel-heading">
+        <h2>단원별 누적</h2>
+        <span class="muted">오답률</span>
+      </div>
+      {% if units %}
+      <ul class="unit-list">
+        {% for unit in units %}
+        <li>
+          <div class="unit-heading">
+            <strong>{{ unit.question__unit__name }}</strong>
+            <span>{{ unit.wrong_rate|floatformat:-1 }}%</span>
+          </div>
+          <progress value="{{ unit.wrong }}" max="{{ unit.total }}" aria-label="{{ unit.question__unit__name }} 오답률"></progress>
+          <small class="muted">오답 {{ unit.wrong }} / 응시 {{ unit.total }}문항</small>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted">누적된 문항이 없습니다.</p>{% endif %}
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading">
+        <h2>최근 학부모 안내문</h2>
+        <span class="muted">{{ recent_notices|length }}건</span>
+      </div>
+      {% if recent_notices %}
+      <div class="stack">
+        {% for notice in recent_notices %}
+        <details class="saved-notice-item">
+          <summary>
+            <strong>{{ notice.title }}</strong>
+            <small class="muted">{{ notice.created_at|date:'Y.m.d' }}</small>
+          </summary>
+          <pre class="notice-preview-text">{{ notice.content }}</pre>
+        </details>
+        {% endfor %}
+      </div>
+      {% else %}<p class="muted">저장된 안내문이 없습니다.</p>{% endif %}
+    </section>
+  </aside>
 </div>
 {% endblock %}

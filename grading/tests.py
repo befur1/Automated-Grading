@@ -17,7 +17,21 @@ from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Classroom, Enrollment, Exam, Grade, Question, QuestionResult, Student, Submission, Unit
+from .models import (
+    Classroom,
+    ClinicPhoto,
+    DailyCheck,
+    Enrollment,
+    Exam,
+    Grade,
+    NoticeTemplate,
+    ParentNotice,
+    Question,
+    QuestionResult,
+    Student,
+    Submission,
+    Unit,
+)
 
 
 def create_roster(count):
@@ -183,7 +197,11 @@ class GradingWorkflowTests(TestCase):
         self.assertContains(oldest, 'href="?status=draft&amp;sort=oldest#exam-list"')
         self.assertContains(oldest, 'href="?sort=oldest#exam-list"')
 
-    @override_settings(GEMINI_API_KEY="integration-fixture-key")
+    @override_settings(
+        LINER_API_KEY="integration-fixture-key",
+        LINER_API_BASE_URL="https://platform.liner.com/api/v1",
+        LINER_MODEL="liner-gemini-router",
+    )
     def test_upload_checks_merge_with_manual_review_and_prevent_stale_save(self):
         exam = self.create_draft(4)
         review = reverse("review-exam", args=[exam.pk])
@@ -206,9 +224,15 @@ class GradingWorkflowTests(TestCase):
             response = secured_staff.post(answer_url, {"document": answer_file}, HTTP_X_CSRFTOKEN=csrf_cookie)
             request = transport.call_args.args[0]
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(request.full_url, "https://platform.liner.com/api/v1/chat/completions")
+        self.assertEqual(request.get_header("Authorization"), "Bearer integration-fixture-key")
         body = json.loads(request.data)
-        self.assertEqual(body["contents"][0]["parts"][1]["inlineData"]["mimeType"], "application/pdf")
-        self.assertEqual(body["generationConfig"]["responseMimeType"], "application/json")
+        self.assertEqual(body["model"], "liner-gemini-router")
+        self.assertEqual(body["messages"][0]["content"][1]["type"], "file")
+        self.assertTrue(
+            body["messages"][0]["content"][1]["file"]["file_data"].startswith("data:application/pdf;base64,")
+        )
+        self.assertEqual(body["response_format"]["type"], "json_schema")
         self.assertEqual(response.json()["rows"], [{"number": 1, "value": "3"}])
         warnings = response.json()["warnings"]
         for text in ("3번 정답 누락", "2번 정답이 중복", "4번 정답이", "5번은 시험 문항"):
@@ -221,6 +245,12 @@ class GradingWorkflowTests(TestCase):
                 {"number": 2, "value": "새 단원"},
             ])
             response = self.staff.post(unit_url, {"document": unit_file})
+            unit_request = transport.call_args.args[0]
+        unit_body = json.loads(unit_request.data)
+        self.assertEqual(unit_body["messages"][0]["content"][1]["type"], "image_url")
+        self.assertTrue(
+            unit_body["messages"][0]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+        )
         self.assertEqual(response.json()["rows"], [
             {"number": 1, "value": str(self.units[0].pk)},
             {"number": 2, "value": "new", "new_unit": "새 단원"},
@@ -238,8 +268,8 @@ class GradingWorkflowTests(TestCase):
         exam.refresh_from_db()
         self.publish(exam, ["3", "13", "2", "1"])
 
-    @override_settings(GEMINI_API_KEY="")
-    def test_pasted_text_tables_can_open_an_exam_without_gemini(self):
+    @override_settings(LINER_API_KEY="")
+    def test_pasted_text_tables_can_open_an_exam_without_liner(self):
         exam = self.create_draft(3)
         review = reverse("review-exam", args=[exam.pk])
         page = self.staff.get(review)
@@ -759,7 +789,217 @@ class ConcurrentSubmissionTests(TransactionTestCase):
 
 
 def provider_result(rows):
-    return json.dumps({"candidates": [{
-        "finishReason": "STOP",
-        "content": {"parts": [{"text": json.dumps({"rows": rows})}]},
-    }]}).encode()
+    return json.dumps({
+        "choices": [{
+            "finish_reason": "stop",
+            "message": {"role": "assistant", "content": json.dumps({"rows": rows})},
+        }]
+    }).encode()
+
+
+class ClassroomDailyAttitudeNoticeTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("setup_assistants", verbosity=0)
+        cls.classroom, cls.units, cls.students = create_roster(3)
+        cls.grade2 = Grade.objects.create(name="중2")
+        cls.classroom2 = Classroom.objects.create(grade=cls.grade2, name="일요반")
+        cls.assistant = get_user_model().objects.create_user(
+            "assistant_new", password="Integration-test-pass123!", is_staff=True
+        )
+        cls.assistant.groups.add(Group.objects.get(name="조교"))
+
+    def setUp(self):
+        self.staff = Client()
+        self.assertTrue(self.staff.login(username="assistant_new", password="Integration-test-pass123!"))
+
+    def test_classroom_cards_and_classroom_management(self):
+        list_url = reverse("classroom-list")
+        page = self.staff.get(list_url)
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'class="classroom-grid"')
+        self.assertContains(page, self.classroom.name)
+        self.assertContains(page, self.classroom2.name)
+
+        filtered = self.staff.get(list_url, {"grade": self.grade2.pk})
+        self.assertContains(filtered, self.classroom2.name)
+        self.assertNotContains(filtered, self.classroom.name)
+
+        created = self.staff.post(list_url, {"grade": self.grade2.pk, "name": "심화반"})
+        new_cls = Classroom.objects.get(grade=self.grade2, name="심화반")
+        self.assertRedirects(created, reverse("classroom-detail", args=[new_cls.pk]))
+
+        detail_url = reverse("classroom-detail", args=[new_cls.pk])
+        add_url = reverse("classroom-add-student", args=[new_cls.pk])
+        added = self.staff.post(add_url, {"name": "김과학", "school": "한빛중", "submission_name": ""})
+        self.assertRedirects(added, detail_url)
+        enrollment = Enrollment.objects.get(classroom=new_cls, student__name="김과학")
+        self.assertTrue(enrollment.active)
+        self.assertContains(self.staff.get(detail_url), "김과학")
+
+        toggle_url = reverse("toggle-enrollment-active", args=[new_cls.pk, enrollment.pk])
+        self.assertRedirects(self.staff.post(toggle_url), detail_url)
+        enrollment.refresh_from_db()
+        self.assertFalse(enrollment.active)
+
+        new_exam_page = self.staff.get(reverse("new-exam"), {"classroom": new_cls.pk})
+        self.assertEqual(new_exam_page.context["form"].initial.get("classroom"), new_cls.pk)
+
+    def test_daily_check_attendance_homework_and_cumulative_clinic_photos(self):
+        daily_url = reverse("classroom-daily-check", args=[self.classroom.pk])
+        s1, s2, s3 = self.students
+        day1 = "2026-12-10"
+        day2 = "2026-12-12"
+
+        png1 = SimpleUploadedFile("clinic1.png", b"\x89PNG\r\n\x1a\nphoto-one", "image/png")
+        jpg2 = SimpleUploadedFile("clinic2.jpg", b"\xff\xd8\xff\xe0photo-two", "image/jpeg")
+
+        resp1 = self.staff.post(daily_url, {
+            "date": day1,
+            f"attendance_{s1.pk}": DailyCheck.Attendance.LATE,
+            f"late_minutes_{s1.pk}": "15",
+            f"homework_{s1.pk}": DailyCheck.Homework.PARTIAL,
+            f"note_{s1.pk}": "오답 정리 보완",
+            f"photo_caption_{s1.pk}": "1차 클리닉",
+            f"photos_{s1.pk}": png1,
+            f"attendance_{s2.pk}": DailyCheck.Attendance.PRESENT,
+            f"homework_{s2.pk}": DailyCheck.Homework.DONE,
+            f"attendance_{s3.pk}": DailyCheck.Attendance.ABSENT,
+            f"homework_{s3.pk}": DailyCheck.Homework.MISSING,
+        })
+        self.assertRedirects(resp1, f"{daily_url}?date={day1}")
+
+        check1 = DailyCheck.objects.get(classroom=self.classroom, student=s1, date=day1)
+        self.assertEqual(check1.attendance, DailyCheck.Attendance.LATE)
+        self.assertEqual(check1.late_minutes, 15)
+        self.assertEqual(check1.homework, DailyCheck.Homework.PARTIAL)
+        self.assertEqual(ClinicPhoto.objects.filter(student=s1).count(), 1)
+
+        # Second day adds another clinic photo cumulatively without replacing day 1
+        resp2 = self.staff.post(daily_url, {
+            "date": day2,
+            f"attendance_{s1.pk}": DailyCheck.Attendance.PRESENT,
+            f"homework_{s1.pk}": DailyCheck.Homework.DONE,
+            f"photo_caption_{s1.pk}": "2차 클리닉",
+            f"photos_{s1.pk}": jpg2,
+            f"attendance_{s2.pk}": DailyCheck.Attendance.PRESENT,
+            f"homework_{s2.pk}": DailyCheck.Homework.DONE,
+            f"attendance_{s3.pk}": DailyCheck.Attendance.PRESENT,
+            f"homework_{s3.pk}": DailyCheck.Homework.DONE,
+        })
+        self.assertRedirects(resp2, f"{daily_url}?date={day2}")
+        self.assertEqual(ClinicPhoto.objects.filter(student=s1).count(), 2)
+
+        # Visible in student roster and student detail
+        roster_page = self.staff.get(reverse("student-list"))
+        self.assertContains(roster_page, "2장")
+        detail_page = self.staff.get(reverse("student-detail", args=[s1.pk]))
+        self.assertContains(detail_page, "누적 2장")
+        self.assertContains(detail_page, "1차 클리닉")
+        self.assertContains(detail_page, "2차 클리닉")
+
+        photo = ClinicPhoto.objects.filter(student=s1).first()
+        img_url = reverse("clinic-photo-image", args=[photo.pk])
+        # Anonymous user cannot view clinic photos
+        self.assertEqual(Client().get(img_url).status_code, 302)
+        img_resp = self.staff.get(img_url)
+        self.assertEqual(img_resp.status_code, 200)
+        self.assertEqual(img_resp["X-Content-Type-Options"], "nosniff")
+
+        # Delete one clinic photo
+        del_url = reverse("delete-clinic-photo", args=[photo.pk])
+        self.staff.post(del_url)
+        self.assertEqual(ClinicPhoto.objects.filter(student=s1).count(), 1)
+
+    def test_student_attitude_and_parent_notice_composer(self):
+        student = self.students[0]
+        attitude_url = reverse("student-attitude-update", args=[student.pk])
+        attitude_text = "수업 집중도가 매우 높고 질문을 적극적으로 합니다."
+        resp = self.staff.post(attitude_url, {"study_attitude": attitude_text})
+        self.assertRedirects(resp, reverse("student-detail", args=[student.pk]))
+        student.refresh_from_db()
+        self.assertEqual(student.study_attitude, attitude_text)
+        self.assertIsNotNone(student.study_attitude_updated_at)
+
+        today = timezone.localdate()
+        DailyCheck.objects.create(
+            classroom=self.classroom,
+            student=student,
+            date=today,
+            attendance=DailyCheck.Attendance.LATE,
+            late_minutes=10,
+            homework=DailyCheck.Homework.DONE,
+            note="실험 정리 우수",
+        )
+        ClinicPhoto.objects.create(
+            student=student,
+            classroom=self.classroom,
+            date=today,
+            caption="오답 클리닉 완료",
+            filename="c.png",
+            content_type="image/png",
+            image_data=b"\x89PNG\r\n\x1a\nfixture",
+        )
+
+        notice_url = reverse("notice-composer")
+        page = self.staff.get(notice_url, {
+            "classroom": self.classroom.pk,
+            "student": student.pk,
+            "start": today.isoformat(),
+            "end": today.isoformat(),
+        })
+        self.assertEqual(page.status_code, 200)
+        self.assertTrue(NoticeTemplate.objects.filter(is_default=True).exists())
+        draft = page.context["draft_content"]
+        self.assertIn(student.name, draft)
+        self.assertIn("지각 1회", draft)
+        self.assertIn("10분", draft)
+        self.assertIn("완료 1회", draft)
+        self.assertIn("오답 클리닉 완료", draft)
+        self.assertIn(attitude_text, draft)
+
+        # Save personalized notice
+        saved_resp = self.staff.post(notice_url, {
+            "action": "save_notice",
+            "classroom": self.classroom.pk,
+            "student": student.pk,
+            "template": page.context["selected_template"].pk,
+            "start": today.isoformat(),
+            "end": today.isoformat(),
+            "title": "주간 학습 안내문",
+            "content": draft,
+        })
+        self.assertEqual(saved_resp.status_code, 302)
+        self.assertEqual(ParentNotice.objects.filter(student=student).count(), 1)
+
+        # Save custom template
+        tpl_resp = self.staff.post(reverse("notice-template-save"), {
+            "name": "간단 안내문",
+            "body": "{학생명} 학생 안내: {학습태도} / {출결요약}",
+            "is_default": "",
+            "classroom": self.classroom.pk,
+            "student": student.pk,
+        })
+        self.assertEqual(tpl_resp.status_code, 302)
+        custom_tpl = NoticeTemplate.objects.get(name="간단 안내문")
+        custom_page = self.staff.get(notice_url, {
+            "classroom": self.classroom.pk,
+            "student": student.pk,
+            "template": custom_tpl.pk,
+            "start": today.isoformat(),
+            "end": today.isoformat(),
+        })
+        self.assertIn(attitude_text, custom_page.context["draft_content"])
+
+        # Liner AI polish endpoint
+        with override_settings(LINER_API_KEY="fixture-liner-key"):
+            with patch("grading.extraction.urlopen") as transport:
+                transport.return_value.__enter__.return_value.read.return_value = json.dumps({
+                    "choices": [{"finish_reason": "stop", "message": {"content": "다듬어진 안내문입니다."}}]
+                }).encode()
+                polish_resp = self.staff.post(reverse("notice-polish"), {
+                    "content": draft,
+                    "student_name": student.name,
+                })
+        self.assertEqual(polish_resp.status_code, 200)
+        self.assertEqual(polish_resp.json()["content"], "다듬어진 안내문입니다.")

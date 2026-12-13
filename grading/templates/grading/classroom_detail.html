@@ -1,0 +1,190 @@
+{% extends 'grading/base.html' %}
+{% block title %}{{ classroom }} · 과학 채점{% endblock %}
+{% block content %}
+<a class="back" href="{% url 'classroom-list' %}">← 반 관리</a>
+<header class="page-heading">
+  <div>
+    <p class="meta">{{ classroom.grade.name }} · {{ today|date:'Y년 n월 j일' }}</p>
+    <h1>{{ classroom.name }}</h1>
+  </div>
+  <div class="actions wrap-actions">
+    <a class="button" href="{% url 'classroom-daily-check' classroom.pk %}">일별 출결·숙제·클리닉</a>
+    <a class="button secondary" href="{% url 'notice-composer' %}?classroom={{ classroom.pk }}">학부모 안내문</a>
+    <a class="button secondary" href="{% url 'new-exam' %}?classroom={{ classroom.pk }}">+ 시험 만들기</a>
+  </div>
+</header>
+
+<div class="detail-layout">
+  <div class="section-stack">
+    <dl class="stats panel">
+      <div><dt>재원 학생</dt><dd>{{ active_enrollments|length }}<small>명</small></dd></div>
+      <div><dt>등록 시험</dt><dd>{{ exams|length }}<small>개</small></dd></div>
+      <div><dt>오늘 체크</dt><dd>{{ today_checked_count }}<small>/ {{ active_enrollments|length }}명</small></dd></div>
+    </dl>
+
+    <section class="panel list-panel">
+      <div class="panel-heading">
+        <div>
+          <h2>재원 학생 관리</h2>
+          <p class="muted">이름을 누르면 상세·클리닉 사진·학습태도를 관리합니다.</p>
+        </div>
+        <span class="muted">{{ active_enrollments|length }}명</span>
+      </div>
+      {% if active_enrollments %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">학생</th>
+              <th scope="col">오늘 출결·숙제</th>
+              <th scope="col">평소 학습태도</th>
+              <th scope="col" class="numeric">클리닉</th>
+              <th scope="col" class="numeric">관리</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for enrollment in active_enrollments %}
+            <tr>
+              <th scope="row">
+                <a href="{% url 'student-detail' enrollment.student_id %}">{{ enrollment.student.name }}</a>
+                <span class="cell-meta">
+                  {% if enrollment.submission_name != enrollment.student.name %}제출명 {{ enrollment.submission_name }}{% endif %}
+                  {% if enrollment.submission_name != enrollment.student.name and enrollment.student.school %} · {% endif %}
+                  {% if enrollment.student.school %}{{ enrollment.student.school }}{% endif %}
+                </span>
+              </th>
+              <td class="nowrap">
+                {% if enrollment.today_check %}
+                <span class="badge attendance-{{ enrollment.today_check.attendance }}">{{ enrollment.today_check.get_attendance_display }}{% if enrollment.today_check.attendance == 'late' and enrollment.today_check.late_minutes %} {{ enrollment.today_check.late_minutes }}분{% endif %}</span>
+                <span class="badge homework-{{ enrollment.today_check.homework }}">{{ enrollment.today_check.get_homework_display }}</span>
+                {% else %}
+                <span class="muted">미체크</span>
+                {% endif %}
+              </td>
+              <td class="attitude-excerpt">
+                {% if enrollment.student.study_attitude %}
+                <span title="{{ enrollment.student.study_attitude }}">{{ enrollment.student.study_attitude|truncatechars:34 }}</span>
+                {% else %}
+                <a href="{% url 'student-detail' enrollment.student_id %}#attitude" class="muted">입력하기</a>
+                {% endif %}
+              </td>
+              <td class="numeric nowrap">
+                <a href="{% url 'student-detail' enrollment.student_id %}#clinic-photos" class="badge{% if enrollment.clinic_photo_count %} open{% endif %}">{{ enrollment.clinic_photo_count }}장</a>
+              </td>
+              <td class="numeric nowrap">
+                <span class="table-actions">
+                  <a href="{% url 'notice-composer' %}?classroom={{ classroom.pk }}&student={{ enrollment.student_id }}">안내문</a>
+                  <form method="post" action="{% url 'toggle-enrollment-active' classroom.pk enrollment.pk %}" class="inline-form">
+                    {% csrf_token %}
+                    <button type="submit" class="link-button muted">비재원</button>
+                  </form>
+                </span>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="panel-empty muted">이 반에 등록된 재원 학생이 없습니다. 오른쪽에서 학생을 추가해 주세요.</p>
+      {% endif %}
+    </section>
+
+    {% if inactive_enrollments %}
+    <details class="panel list-panel">
+      <summary class="list-summary">비재원 학생 ({{ inactive_enrollments|length }}명)</summary>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">학생</th><th scope="col">제출 이름</th><th scope="col" class="numeric">상태 변경</th></tr></thead>
+          <tbody>
+            {% for enrollment in inactive_enrollments %}
+            <tr>
+              <th scope="row"><a href="{% url 'student-detail' enrollment.student_id %}">{{ enrollment.student.name }}</a></th>
+              <td>{{ enrollment.submission_name }}</td>
+              <td class="numeric">
+                <form method="post" action="{% url 'toggle-enrollment-active' classroom.pk enrollment.pk %}" class="inline-form">
+                  {% csrf_token %}
+                  <button type="submit" class="link-button">재원 복구</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+    {% endif %}
+
+    <section class="panel list-panel">
+      <div class="panel-heading">
+        <h2>이 반의 시험</h2>
+        <a href="{% url 'new-exam' %}?classroom={{ classroom.pk }}" class="muted">+ 새 시험</a>
+      </div>
+      {% if exams %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">시험지명</th><th scope="col">상태</th><th scope="col" class="numeric">제출</th><th scope="col" class="numeric">등록일</th></tr></thead>
+          <tbody>
+            {% for exam in exams %}
+            <tr>
+              <th scope="row">
+                {% if exam.status == 'draft' %}<a href="{% url 'review-exam' exam.pk %}">{{ exam.title }}</a>
+                {% else %}<a href="{% url 'exam-results' exam.pk %}">{{ exam.title }}</a>{% endif %}
+                <span class="cell-meta">{{ exam.question_count }}문항</span>
+              </th>
+              <td><span class="badge {{ exam.status }}">{{ exam.get_status_display }}</span></td>
+              <td class="numeric">{{ exam.participant_count }}명</td>
+              <td class="numeric nowrap">{{ exam.created_at|date:'y.m.d' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="panel-empty muted">이 반에 등록된 시험이 없습니다.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="section-stack">
+    <section class="panel">
+      <h2>반에 학생 추가</h2>
+      <form method="post" action="{% url 'classroom-add-student' classroom.pk %}" class="stack">
+        {% csrf_token %}
+        {% for field in add_student_form %}
+        <div class="field">
+          {{ field.label_tag }}
+          {{ field }}
+          {{ field.errors }}
+        </div>
+        {% endfor %}
+        <button class="button submit-button" type="submit">학생 등록</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading">
+        <h2>최근 일별 체크</h2>
+        <a href="{% url 'classroom-daily-check' classroom.pk %}" class="muted">오늘 체크 ›</a>
+      </div>
+      {% if recent_dates %}
+      <ul class="quick-list">
+        {% for item in recent_dates %}
+        <li>
+          <a href="{% url 'classroom-daily-check' classroom.pk %}?date={{ item.date|date:'Y-m-d' }}">
+            <span>
+              <strong>{{ item.date|date:'Y.m.d (D)' }}</strong>
+              <small>출석 {{ item.present }} · 지각 {{ item.late }} · 결석 {{ item.absent }} · 숙제완료 {{ item.hw_done }}</small>
+            </span>
+            <span class="quick-value">{{ item.total }}명</span>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">아직 기록된 일별 체크가 없습니다.</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

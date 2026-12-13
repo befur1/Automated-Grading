@@ -170,14 +170,30 @@ for (const [index, field] of answerGroups.entries()) {
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
     const input = document.getElementById(button.dataset.copy);
-    const status = button.closest(".share").querySelector("[data-copy-status]");
+    if (!input) return;
+    const container = button.closest(".share") || button.closest(".panel");
+    const status = container?.querySelector("[data-copy-status]");
     try {
       await navigator.clipboard.writeText(input.value);
-      status.textContent = button.dataset.copyMessage || "학생 제출 링크를 복사했습니다.";
+      if (status) status.textContent = button.dataset.copyMessage || "학생 제출 링크를 복사했습니다.";
     } catch {
       input.focus();
       input.select();
-      status.textContent = "선택한 링크를 복사해 주세요.";
+      if (status) status.textContent = "선택한 내용을 복사해 주세요.";
+    }
+  });
+}
+
+for (const button of document.querySelectorAll("[data-copy-text]")) {
+  button.addEventListener("click", async () => {
+    const original = button.textContent;
+    try {
+      await navigator.clipboard.writeText(button.dataset.copyText || "");
+      button.textContent = "복사됨";
+      setTimeout(() => { button.textContent = original; }, 1600);
+    } catch {
+      button.textContent = "복사 실패";
+      setTimeout(() => { button.textContent = original; }, 1600);
     }
   });
 }
@@ -185,5 +201,82 @@ for (const button of document.querySelectorAll("[data-copy]")) {
 for (const form of document.querySelectorAll("[data-confirm]")) {
   form.addEventListener("submit", (event) => {
     if (!window.confirm(form.dataset.confirm)) event.preventDefault();
+  });
+}
+
+for (const row of document.querySelectorAll("[data-daily-row]")) {
+  const select = row.querySelector("[data-attendance-select]");
+  const lateInput = row.querySelector("[data-late-input]");
+  if (!select || !lateInput) continue;
+  const syncLate = () => {
+    const isLate = select.value === "late";
+    lateInput.hidden = !isLate;
+    if (!isLate) lateInput.value = "";
+  };
+  select.addEventListener("change", syncLate);
+  syncLate();
+}
+
+for (const field of document.querySelectorAll("[data-auto-submit]")) {
+  field.addEventListener("change", () => {
+    field.form?.submit();
+  });
+}
+
+for (const chip of document.querySelectorAll("[data-insert-target]")) {
+  chip.addEventListener("click", () => {
+    const target = document.querySelector(chip.dataset.insertTarget);
+    if (!target) return;
+    const text = chip.dataset.insertText || "";
+    const start = target.selectionStart ?? target.value.length;
+    const end = target.selectionEnd ?? target.value.length;
+    const before = target.value.slice(0, start);
+    const after = target.value.slice(end);
+    const needsSpace = before && !before.endsWith("\n") && !before.endsWith(" ") && !text.startsWith("{");
+    const insert = (needsSpace ? " " : "") + text;
+    target.value = before + insert + after;
+    const caret = before.length + insert.length;
+    target.focus();
+    target.setSelectionRange(caret, caret);
+  });
+}
+
+const polishButton = document.querySelector("[data-polish-notice]");
+if (polishButton) {
+  polishButton.addEventListener("click", async () => {
+    const form = document.getElementById("notice-compose-form");
+    const textarea = document.getElementById("notice-content");
+    const status = form?.querySelector("[data-polish-status]");
+    if (!form || !textarea || !textarea.value.trim()) return;
+    const csrf = form.querySelector("input[name=csrfmiddlewaretoken]")?.value || "";
+    polishButton.disabled = true;
+    if (status) {
+      status.textContent = "Liner AI로 안내문을 다듬는 중입니다…";
+      status.hidden = false;
+      status.removeAttribute("data-error");
+    }
+    try {
+      const body = new FormData();
+      body.set("content", textarea.value);
+      body.set("student_name", polishButton.dataset.studentName || "");
+      const response = await fetch(polishButton.dataset.polishUrl, {
+        method: "POST",
+        body,
+        headers: { "X-CSRFToken": csrf, Accept: "application/json" },
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "문장 다듬기에 실패했습니다.");
+      textarea.value = data.content;
+      if (status) {
+        status.textContent = "안내문을 자연스럽게 다듬었습니다. 내용을 확인한 뒤 복사하거나 저장하세요.";
+      }
+    } catch (error) {
+      if (status) {
+        status.textContent = error.message || "문장 다듬기에 실패했습니다.";
+        status.setAttribute("data-error", "");
+      }
+    } finally {
+      polishButton.disabled = false;
+    }
   });
 }

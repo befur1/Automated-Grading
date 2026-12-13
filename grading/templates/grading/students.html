@@ -2,10 +2,20 @@
 {% block title %}학생 · 과학 채점{% endblock %}
 {% block content %}
 <div class="page-heading">
-  <h1>학생</h1>
-  <form method="get" class="actions">
-    <label for="student-search" class="sr-only">학생 이름 또는 학교</label>
-    <input type="search" name="q" id="student-search" placeholder="학생 이름 또는 학교" maxlength="60" value="{{ query }}">
+  <div>
+    <h1>학생</h1>
+    {% if selected_classroom %}<p class="meta">{{ selected_classroom }} 재원 학생</p>{% endif %}
+  </div>
+  <form method="get" class="actions student-filter-form">
+    <label for="student-classroom" class="sr-only">반 선택</label>
+    <select name="classroom" id="student-classroom" aria-label="반 필터">
+      <option value="">전체 반</option>
+      {% for classroom in classrooms %}
+      <option value="{{ classroom.pk }}"{% if selected_classroom and selected_classroom.pk == classroom.pk %} selected{% endif %}>{{ classroom }}</option>
+      {% endfor %}
+    </select>
+    <label for="student-search" class="sr-only">학생 이름, 학교 또는 학습태도</label>
+    <input type="search" name="q" id="student-search" placeholder="이름, 학교, 학습태도 검색" maxlength="60" value="{{ query }}">
     <button class="button secondary" type="submit">검색</button>
   </form>
 </div>
@@ -13,14 +23,35 @@
   {% if students %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">이름</th><th scope="col">학교</th><th scope="col">반 · 제출 이름</th><th scope="col" class="numeric">제출한 시험</th></tr></thead>
+    <thead>
+      <tr>
+        <th scope="col">이름</th>
+        <th scope="col">학교</th>
+        <th scope="col">반 · 제출 이름</th>
+        <th scope="col">평소 학습태도</th>
+        <th scope="col" class="numeric">클리닉 사진</th>
+        <th scope="col" class="numeric">제출한 시험</th>
+      </tr>
+    </thead>
     <tbody>
       {% for student in students %}
       <tr>
         <th scope="row"><a href="{% url 'student-detail' student.pk %}">{{ student.name }}</a></th>
         <td>{{ student.school|default:"—" }}</td>
-        <td>{% for enrollment in student.active_enrollments %}<div>{{ enrollment.classroom }} · {{ enrollment.submission_name }}</div>{% empty %}—{% endfor %}</td>
-        <td class="numeric">{{ student.exam_count }}회</td>
+        <td>
+          {% for enrollment in student.active_enrollments %}
+          <div><a href="{% url 'classroom-detail' enrollment.classroom_id %}">{{ enrollment.classroom }}</a> · {{ enrollment.submission_name }}</div>
+          {% empty %}—{% endfor %}
+        </td>
+        <td class="attitude-excerpt">
+          {% if student.study_attitude %}
+          <span title="{{ student.study_attitude }}">{{ student.study_attitude|truncatechars:42 }}</span>
+          {% else %}<span class="muted">미등록</span>{% endif %}
+        </td>
+        <td class="numeric nowrap">
+          <a href="{% url 'student-detail' student.pk %}#clinic-photos" class="badge{% if student.clinic_photo_count %} open{% endif %}">{{ student.clinic_photo_count }}장</a>
+        </td>
+        <td class="numeric nowrap">{{ student.exam_count }}회</td>
       </tr>
       {% endfor %}
     </tbody>

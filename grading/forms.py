@@ -4,7 +4,15 @@ import unicodedata
 from django import forms
 from django.core.exceptions import ValidationError
 
-from .models import MAX_QUESTIONS, UNIT_NAME_MAX_LENGTH, Exam, clean_unit_name
+from .models import (
+    MAX_QUESTIONS,
+    UNIT_NAME_MAX_LENGTH,
+    Classroom,
+    Exam,
+    NoticeTemplate,
+    Student,
+    clean_unit_name,
+)
 
 NEW_UNIT = "new"
 ANSWERS_PER_GROUP = 5
@@ -181,3 +189,65 @@ class SubmissionForm(forms.Form):
 
     def answers(self):
         return [answer for name in self.group_sizes for answer in self.cleaned_data[name]]
+
+
+class ClassroomStudentAddForm(forms.Form):
+    name = forms.CharField(
+        label="학생 이름",
+        max_length=60,
+        widget=forms.TextInput(attrs={"placeholder": "예: 김민수"}),
+    )
+    school = forms.CharField(
+        label="학교",
+        max_length=60,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": "예: 서울중 (선택)"}),
+    )
+    submission_name = forms.CharField(
+        label="시험 제출 이름",
+        max_length=60,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": "비우면 학생 이름 사용"}),
+    )
+
+    def clean_name(self):
+        return " ".join(self.cleaned_data["name"].split())
+
+    def clean_school(self):
+        return " ".join(self.cleaned_data["school"].split())
+
+    def clean_submission_name(self):
+        return " ".join(self.cleaned_data["submission_name"].split())
+
+
+class StudentAttitudeForm(forms.ModelForm):
+    class Meta:
+        model = Student
+        fields = ["study_attitude"]
+        widgets = {
+            "study_attitude": forms.Textarea(
+                attrs={
+                    "rows": 4,
+                    "placeholder": "수업 집중도, 질문 태도, 개념 정리 습관, 보완할 점 등을 기록하세요.",
+                }
+            )
+        }
+
+
+class NoticeTemplateForm(forms.ModelForm):
+    class Meta:
+        model = NoticeTemplate
+        fields = ["name", "body", "is_default"]
+        widgets = {
+            "name": forms.TextInput(attrs={"placeholder": "예: 주간 학습 안내문"}),
+            "body": forms.Textarea(attrs={"rows": 12}),
+        }
+
+
+class ClassroomCreateForm(forms.ModelForm):
+    class Meta:
+        model = Classroom
+        fields = ["grade", "name"]
+        widgets = {
+            "name": forms.TextInput(attrs={"placeholder": "예: 토요 심화반"}),
+        }
