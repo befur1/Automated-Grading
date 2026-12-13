@@ -7,9 +7,46 @@ from django.utils import timezone
 
 from .forms import NEW_UNIT
 from .models import (
-    Enrollment, Exam, Question, QuestionResult, RevokedSubmissionToken, Submission, Unit, normalize_name,
+    ClinicPhoto, Enrollment, Exam, Question, QuestionResult, RevokedSubmissionToken, Submission, Unit, normalize_name,
     normalize_unit,
 )
+
+MAX_CLINIC_PHOTO_BYTES = 5 * 1024 * 1024
+
+
+class ClinicPhotoError(Exception):
+    pass
+
+
+def detect_clinic_image_type(contents):
+    if contents.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if contents.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if len(contents) >= 12 and contents[:4] == b"RIFF" and contents[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def save_clinic_photo(upload, *, student, classroom, check_date, caption=""):
+    if upload.size > MAX_CLINIC_PHOTO_BYTES:
+        raise ClinicPhotoError("클리닉 사진은 한 장당 5MB 이하로 올려 주세요.")
+    contents = upload.read(MAX_CLINIC_PHOTO_BYTES + 1)
+    if len(contents) > MAX_CLINIC_PHOTO_BYTES:
+        raise ClinicPhotoError("클리닉 사진은 한 장당 5MB 이하로 올려 주세요.")
+    content_type = detect_clinic_image_type(contents)
+    if not content_type:
+        raise ClinicPhotoError("클리닉 사진은 PNG, JPG, WebP 이미지만 올릴 수 있습니다.")
+    filename = (getattr(upload, "name", "") or "")[:150]
+    return ClinicPhoto.objects.create(
+        student=student,
+        classroom=classroom,
+        date=check_date,
+        caption=caption.strip()[:150],
+        filename=filename,
+        content_type=content_type,
+        image_data=contents,
+    )
 
 TOKEN_SALT = "grading.submission"
 TOKEN_AGE_SECONDS = 24 * 3600

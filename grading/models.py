@@ -5,6 +5,7 @@ import uuid
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.utils import timezone
 
 MAX_QUESTIONS = 200
 UNIT_NAME_MAX_LENGTH = 120
@@ -52,6 +53,8 @@ class Classroom(models.Model):
 class Student(models.Model):
     name = models.CharField("학생 이름", max_length=60)
     school = models.CharField("학교", max_length=60, blank=True)
+    study_attitude = models.TextField("평소 학습태도", blank=True, default="")
+    study_attitude_updated_at = models.DateTimeField("학습태도 수정일", null=True, blank=True)
 
     class Meta:
         ordering = ["name", "pk"]
@@ -208,3 +211,128 @@ class QuestionResult(models.Model):
                 fields=["submission", "question"], name="one_result_per_question"
             )
         ]
+
+
+class DailyCheck(models.Model):
+    class Attendance(models.TextChoices):
+        PRESENT = "present", "출석"
+        LATE = "late", "지각"
+        ABSENT = "absent", "결석"
+        EXCUSED = "excused", "사유결석"
+
+    class Homework(models.TextChoices):
+        DONE = "done", "완료"
+        PARTIAL = "partial", "미흡"
+        MISSING = "missing", "미제출"
+        UNCHECKED = "unchecked", "미확인"
+
+    classroom = models.ForeignKey(
+        Classroom, models.PROTECT, related_name="daily_checks", verbose_name="반"
+    )
+    student = models.ForeignKey(
+        Student, models.PROTECT, related_name="daily_checks", verbose_name="학생"
+    )
+    date = models.DateField("날짜", default=timezone.localdate)
+    attendance = models.CharField(
+        "출결", max_length=12, choices=Attendance.choices, default=Attendance.PRESENT
+    )
+    late_minutes = models.PositiveSmallIntegerField(
+        "지각(분)",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(300)],
+    )
+    homework = models.CharField(
+        "숙제", max_length=12, choices=Homework.choices, default=Homework.UNCHECKED
+    )
+    note = models.CharField("당일 메모", max_length=255, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-date", "student__name", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["classroom", "student", "date"],
+                name="unique_daily_check_per_student",
+            )
+        ]
+        verbose_name = verbose_name_plural = "일별 출결·숙제 체크"
+
+    def __str__(self):
+        return f"{self.date} {self.classroom} {self.student}"
+
+
+class ClinicPhoto(models.Model):
+    student = models.ForeignKey(
+        Student, models.PROTECT, related_name="clinic_photos", verbose_name="학생"
+    )
+    classroom = models.ForeignKey(
+        Classroom,
+        models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="clinic_photos",
+        verbose_name="반",
+    )
+    date = models.DateField("날짜", default=timezone.localdate)
+    caption = models.CharField("메모", max_length=150, blank=True)
+    filename = models.CharField("파일명", max_length=150, blank=True)
+    content_type = models.CharField(max_length=40)
+    image_data = models.BinaryField()
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-date", "-uploaded_at", "-pk"]
+        verbose_name = verbose_name_plural = "클리닉 사진"
+
+    def __str__(self):
+        return f"{self.date} {self.student} 클리닉 사진"
+
+
+class NoticeTemplate(models.Model):
+    name = models.CharField("템플릿 이름", max_length=100, unique=True)
+    body = models.TextField("템플릿 내용")
+    is_default = models.BooleanField("기본 템플릿", default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-is_default", "name", "pk"]
+        verbose_name = verbose_name_plural = "안내문 템플릿"
+
+    def __str__(self):
+        return self.name
+
+
+class ParentNotice(models.Model):
+    student = models.ForeignKey(
+        Student, models.PROTECT, related_name="parent_notices", verbose_name="학생"
+    )
+    classroom = models.ForeignKey(
+        Classroom,
+        models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="parent_notices",
+        verbose_name="반",
+    )
+    template = models.ForeignKey(
+        NoticeTemplate,
+        models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="notices",
+        verbose_name="사용 템플릿",
+    )
+    period_start = models.DateField("조회 시작일")
+    period_end = models.DateField("조회 종료일")
+    title = models.CharField("제목", max_length=150)
+    content = models.TextField("안내문 내용")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        verbose_name = verbose_name_plural = "학부모 안내문"
+
+    def __str__(self):
+        return f"{self.student} · {self.title}"

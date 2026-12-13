@@ -117,7 +117,10 @@ CSRF_COOKIE_SECURE = not DEBUG
 SECURE_SSL_REDIRECT = not DEBUG
 SECURE_HSTS_SECONDS = 31536000 if not DEBUG else 0
 
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
+LINER_API_KEY = os.environ.get("LINER_API_KEY", "").strip().strip("\"'")
+LINER_API_BASE_URL = os.environ.get(
+    "LINER_API_BASE_URL", "https://platform.liner.com/api/v1"
+).strip().rstrip("/")
+LINER_MODEL = os.environ.get("LINER_MODEL", "liner-gemini-router").strip()
 DATA_UPLOAD_MAX_MEMORY_SIZE = 256 * 1024
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 1500

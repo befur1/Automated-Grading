@@ -1,0 +1,80 @@
+{% extends 'grading/base.html' %}
+{% block title %}반 관리 · 과학 채점{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <p class="meta">{{ today|date:'Y년 n월 j일' }}</p>
+    <h1>반 관리</h1>
+  </div>
+  {% if grades %}
+  <nav class="segmented" aria-label="학년 필터">
+    <a href="{% url 'classroom-list' %}"{% if not selected_grade %} aria-current="true"{% endif %}>전체</a>
+    {% for grade in grades %}
+    <a href="{% querystring grade=grade.pk %}"{% if selected_grade == grade.pk|stringformat:"s" %} aria-current="true"{% endif %}>{{ grade.name }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+</header>
+
+{% if classrooms %}
+<div class="classroom-grid" aria-label="반 목록">
+  {% for classroom in classrooms %}
+  <a class="classroom-card panel" href="{% url 'classroom-detail' classroom.pk %}">
+    <div class="classroom-card-head">
+      <span class="badge">{{ classroom.grade.name }}</span>
+      {% if classroom.open_exam_count %}
+      <span class="badge open">접수 중 {{ classroom.open_exam_count }}</span>
+      {% endif %}
+    </div>
+    <h2 class="classroom-card-title">{{ classroom.name }}</h2>
+    <dl class="classroom-card-stats">
+      <div>
+        <dt>재원 학생</dt>
+        <dd>{{ classroom.active_student_count }}<small>명</small></dd>
+      </div>
+      <div>
+        <dt>시험</dt>
+        <dd>{{ classroom.exam_count }}<small>개</small></dd>
+      </div>
+    </dl>
+    <p class="classroom-card-foot muted">
+      {% if classroom.today_checked_count %}
+      오늘 출결 · 출석 {{ classroom.today_present_count }}{% if classroom.today_late_count %} · 지각 {{ classroom.today_late_count }}{% endif %}{% if classroom.today_absent_count %} · 결석 {{ classroom.today_absent_count }}{% endif %}
+      {% else %}
+      오늘 일별 체크 미기록
+      {% endif %}
+    </p>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<section class="panel">
+  <p>등록된 반이 없습니다.</p>
+  <p class="muted">아래에서 새 반을 추가하거나 <a href="{% url 'admin:index' %}">학원 정보</a>에서 학년과 반을 먼저 등록하세요.</p>
+</section>
+{% endif %}
+
+{% if grades %}
+<details class="panel classroom-add-panel"{% if create_form.errors %} open{% endif %}>
+  <summary>새 반 추가</summary>
+  <form method="post" class="stack details-body">
+    {% csrf_token %}
+    <div class="form-row-2">
+      <div class="field">
+        {{ create_form.grade.label_tag }}
+        {{ create_form.grade }}
+        {{ create_form.grade.errors }}
+      </div>
+      <div class="field">
+        {{ create_form.name.label_tag }}
+        {{ create_form.name }}
+        {{ create_form.name.errors }}
+      </div>
+    </div>
+    <div class="actions">
+      <button class="button" type="submit">반 추가</button>
+    </div>
+  </form>
+</details>
+{% endif %}
+{% endblock %}
